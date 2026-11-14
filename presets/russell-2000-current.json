@@ -1,9 +1,8 @@
 {
   "name": "russell_2000_current_iwm_holdings",
   "description": "Current Russell 2000 constituent proxy from official iShares IWM holdings: exchange-listed equity positions only; share-class spaces normalized to canonical dots.",
-  "assembled_on": "2026-10-11",
-  "source_holdings_as_of": "2026-10-08",
-  "source": "iShares Russell 2000 ETF (IWM) holdings",
+  "assembled_on": "2026-11-14",
+  "source_holdings_as_of": "2026-11-12",
   "point_in_time": false,
   "tickers": [
     "AADX",
@@ -20,7 +19,6 @@
     "ABSI",
     "ABUS",
     "ABX",
-    "ACA",
     "ACAD",
     "ACCO",
     "ACDC",
@@ -28,7 +26,6 @@
     "ACH",
     "ACHC",
     "ACHR",
-    "ACHV",
     "ACIC",
     "ACIW",
     "ACLS",
@@ -40,7 +37,6 @@
     "ACT",
     "ACTG",
     "ACU",
-    "ACVA",
     "ADAM",
     "ADCT",
     "ADEA",
@@ -180,7 +176,6 @@
     "ATEC",
     "ATEN",
     "ATEX",
-    "ATKR",
     "ATLC",
     "ATLO",
     "ATMU",
@@ -314,13 +309,11 @@
     "BWB",
     "BWFG",
     "BWIN",
-    "BWMN",
     "BXC",
     "BXDC",
     "BXMT",
     "BY",
     "BZAI",
-    "BZH",
     "CABA",
     "CABO",
     "CAC",
@@ -337,6 +330,7 @@
     "CARL",
     "CARS",
     "CASH",
+    "CASK",
     "CASS",
     "CATX",
     "CATY",
@@ -351,13 +345,11 @@
     "CBRL",
     "CBT",
     "CBU",
-    "CBZ",
     "CC",
     "CCB",
     "CCBG",
     "CCCC",
     "CCNE",
-    "CCO",
     "CCOI",
     "CCS",
     "CCSI",
@@ -909,7 +901,6 @@
     "INBX",
     "INDB",
     "INDI",
-    "INDV",
     "INFQ",
     "INFU",
     "INGN",
@@ -993,7 +984,6 @@
     "KOP",
     "KOPN",
     "KOS",
-    "KPTI",
     "KREF",
     "KRG",
     "KRMD",
@@ -1077,7 +1067,6 @@
     "LWLG",
     "LXEO",
     "LXFR",
-    "LXP",
     "LXRX",
     "LXU",
     "LYEL",
@@ -1124,7 +1113,6 @@
     "MGEE",
     "MGNI",
     "MGNX",
-    "MGPI",
     "MGRC",
     "MGTX",
     "MGY",
@@ -1188,7 +1176,6 @@
     "NABL",
     "NAGE",
     "NAT",
-    "NATH",
     "NATL",
     "NATR",
     "NAUT",
@@ -1476,8 +1463,8 @@
     "QUAD",
     "QUBT",
     "QUIK",
+    "QUIT",
     "RAIL",
-    "RAMP",
     "RAPP",
     "RARE",
     "RBB",
@@ -1726,7 +1713,6 @@
     "TBCH",
     "TBI",
     "TBLA",
-    "TCBI",
     "TCBK",
     "TCBX",
     "TCI",
@@ -1800,6 +1786,7 @@
     "TWI",
     "TWIN",
     "TWST",
+    "TXCP",
     "TXG",
     "TXNM",
     "TYGO",
@@ -1906,7 +1893,6 @@
     "WBTN",
     "WD",
     "WDFC",
-    "WEAV",
     "WEN",
     "WERN",
     "WEST",
@@ -1978,19 +1964,157 @@
     "ZWS",
     "ZYME"
   ],
-  "source_url": "https://www.ishares.com/us/products/239710/ishares-russell-2000-etf/latest-holdings.csv",
-  "source_sha256": "ff1d9311a99571e7c00a54d1e6ccec984f9d5e9437cac75df168924c765ae80b",
-  "source_presets": [
-    "r2k-communication.json",
-    "r2k-consumer-discretionary.json",
-    "r2k-consumer-staples.json",
-    "r2k-energy.json",
-    "r2k-financials.json",
-    "r2k-health-care.json",
-    "r2k-industrials.json",
-    "r2k-information-technology.json",
-    "r2k-materials.json",
-    "r2k-real-estate.json",
-    "r2k-utilities.json"
-  ]
+  "provenance": {
+    "source": "iShares Russell 2000 ETF (IWM) holdings",
+    "issuer": "BlackRock/iShares",
+    "fund_ticker": "IWM",
+    "product_url": "https://www.ishares.com/us/products/239710/ishares-russell-2000-etf",
+    "source_url": "https://www.ishares.com/us/products/239710/ishares-russell-2000-etf/latest-holdings.csv",
+    "final_response_url": "https://www.ishares.com/us/products/239710/ishares-russell-2000-etf/latest-holdings.csv",
+    "retrieved_at": "2026-11-14T10:35:27+00:00",
+    "holdings_as_of": "2026-11-12",
+    "raw_content_sha256": "cef24003a3cbdc661a4ff836ce4faf46f9104a3acff112401e52c65d1e11a1fd",
+    "raw_content_path": "/home/sebastian/portfolio-engine-paper-evidence/post-close/universe-refresh-20261114/data/IWM_holdings_2026-11-12.csv",
+    "requested_latest_completed_session": "2026-11-13",
+    "source_date_status": "official issuer CSV reports 2026-11-12; no 2026-11-13 holdings date was published by this endpoint",
+    "normalization": "listed Asset Class=Equity rows only; canonical ticker spaces replaced with dots",
+    "eligibility_counts": {
+      "raw_data_rows": 1976,
+      "raw_equity_rows": 1970,
+      "excluded_non_equity": 6,
+      "excluded_blank_or_dash": 5,
+      "excluded_malformed_ticker": 0,
+      "excluded_nonexchange": 7,
+      "eligible_equity_rows": 1958,
+      "eligible_unique_tickers": 1958,
+      "duplicate_canonical_tickers": 0,
+      "excluded_retired_from_eligible": 0
+    },
+    "excluded_non_equity_rows": [
+      {
+        "ticker": "XTSLA",
+        "name": "BLK CSH FND TREASURY SL AGENCY",
+        "asset_class": "Money Market",
+        "exchange": "-"
+      },
+      {
+        "ticker": "USD",
+        "name": "USD CASH",
+        "asset_class": "Cash",
+        "exchange": "-"
+      },
+      {
+        "ticker": "MSFUT",
+        "name": "CASH COLLATERAL MSFUT USD",
+        "asset_class": "Cash Collateral and Margins",
+        "exchange": "-"
+      },
+      {
+        "ticker": "CAD",
+        "name": "CAD CASH",
+        "asset_class": "Cash",
+        "exchange": "-"
+      },
+      {
+        "ticker": "MSCO",
+        "name": "CASH COLLATERAL USD MS",
+        "asset_class": "Cash Collateral and Margins",
+        "exchange": "-"
+      },
+      {
+        "ticker": "RTYZ6",
+        "name": "RUSSELL 2000 EMINI CME DEC 26",
+        "asset_class": "Futures",
+        "exchange": "Chicago Mercantile Exchange"
+      }
+    ],
+    "excluded_rows": [
+      {
+        "ticker": "INH",
+        "reason": "nonexchange",
+        "exchange": "NO MARKET (E.G. UNLISTED)",
+        "name": "INHIBRX INC CVR"
+      },
+      {
+        "ticker": "ADRO",
+        "reason": "nonexchange",
+        "exchange": "NO MARKET (E.G. UNLISTED)",
+        "name": "CHINOOK THERAPEUTICS INC"
+      },
+      {
+        "ticker": "ADRO",
+        "reason": "nonexchange",
+        "exchange": "NO MARKET (E.G. UNLISTED)",
+        "name": "CHINOOK THERAPEUTICS INC CVR"
+      },
+      {
+        "ticker": "VUECF",
+        "reason": "nonexchange",
+        "exchange": "Non-Nms Quotation Service (Nnqs)",
+        "name": "VERDERA ENERGY CORP"
+      },
+      {
+        "ticker": "-",
+        "reason": "blank_or_dash",
+        "name": "ARCELLX INC CVR"
+      },
+      {
+        "ticker": "-",
+        "reason": "blank_or_dash",
+        "name": "VERDERA ENERGY CORP. CONTRA RESTRI"
+      },
+      {
+        "ticker": "P5N994",
+        "reason": "nonexchange",
+        "exchange": "Non-Nms Quotation Service (Nnqs)",
+        "name": "Petrocorp Inc Escrow"
+      },
+      {
+        "ticker": "-",
+        "reason": "blank_or_dash",
+        "name": "VERDERA ENERGY CORP CONTRA 2 RESTR"
+      },
+      {
+        "ticker": "TSE",
+        "reason": "nonexchange",
+        "exchange": "NO MARKET (E.G. UNLISTED)",
+        "name": "TRINSEO PLC Prvt"
+      },
+      {
+        "ticker": "-",
+        "reason": "blank_or_dash",
+        "name": "COHERUS ONCOLOGY INC"
+      },
+      {
+        "ticker": "-",
+        "reason": "blank_or_dash",
+        "name": "OMNIAB INC $12.50 VESTING Prvt"
+      },
+      {
+        "ticker": "2200964D",
+        "reason": "nonexchange",
+        "exchange": "NO MARKET (E.G. UNLISTED)",
+        "name": "OMNIAB INC $15.00 VESTING Prvt"
+      }
+    ],
+    "lifecycle_evidence_path": "/home/sebastian/portfolio-engine-paper-dependencies/market-data-warehouse/metadata/equity-lifecycle.json",
+    "lifecycle_evidence_sha256": "918164797c1f4e45ddd47e284dcc5a95865933698ece937752620fbcf0b6eaa3",
+    "retired_symbols_excluded": [
+      "ACA",
+      "ACVA",
+      "ATKR",
+      "BLFS",
+      "BZH",
+      "CCO",
+      "DBRG",
+      "GBTG",
+      "GETY",
+      "NATH",
+      "SLP",
+      "TBPH",
+      "WALD",
+      "WBD",
+      "WEAV"
+    ]
+  }
 }
