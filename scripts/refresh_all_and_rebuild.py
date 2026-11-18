@@ -151,6 +151,7 @@ SourceIdentity = Callable[[Path], Mapping[str, str]]
 # log sink.  Keep it small and remove the common credential-bearing forms
 # before it becomes part of durable manifest/run evidence.
 MAX_OWNER_OUTPUT_BYTES = 8192
+MAX_PREDECESSOR_SNAPSHOT_BYTES = 512 * 1024 * 1024
 _SENSITIVE_OUTPUT = re.compile(
     r"(?im)^.*(?:password|passwd|secret|token|api[_ -]?key|authorization).*$"
 )
@@ -226,6 +227,81 @@ def _sha256_file(path: Path) -> str:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _canonical_inventory_path(config: RefreshConfig, entry: InventoryEntry) -> Path:
+    """Return an existing canonical path, rejecting aliases before any write."""
+    bronze = config.warehouse / "data-lake" / "bronze"
+    path = bronze / entry.path
+    _reject_symlink_components(path, "canonical predecessor")
+    if path.is_symlink() or not path.is_file():
+        raise RefreshFailure(f"canonical predecessor is not a regular file: {path}")
+    resolved = path.resolve(strict=True)
+    bronze_real = bronze.resolve(strict=True)
+    if bronze_real not in resolved.parents or resolved.parent != path.parent.resolve(strict=True):
+        raise RefreshFailure(f"canonical predecessor escapes bronze root: {path}")
+    if _sha256_file(path) != entry.sha256:
+        raise RefreshFailure(
+            f"canonical predecessor hash differs from immutable inventory: "
+            f"{entry.asset_class}:{entry.symbol}"
+        )
+    return path
+
+
+def _snapshot_predecessors(
+    config: RefreshConfig,
+    entries: Sequence[InventoryEntry],
+    scratch: Path,
+    ordinal: int,
+) -> dict[tuple[str, str], tuple[Path, Path]]:
+    """Copy one owner batch's exact predecessor bytes into private scratch."""
+    root = scratch / "predecessors" / str(ordinal)
+    snapshots: dict[tuple[str, str], tuple[Path, Path]] = {}
+    total = 0
+    for index, entry in enumerate(entries):
+        canonical = _canonical_inventory_path(config, entry)
+        snapshot = root / f"{index}.parquet"
+        snapshot.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(canonical, snapshot)
+        total += snapshot.stat().st_size
+        if total > MAX_PREDECESSOR_SNAPSHOT_BYTES:
+            raise RefreshFailure("predecessor snapshot exceeds bounded scratch budget")
+        if _sha256_file(snapshot) != entry.sha256:
+            raise RefreshFailure(
+                f"predecessor snapshot hash differs from immutable inventory: "
+                f"{entry.asset_class}:{entry.symbol}"
+            )
+        snapshots[(entry.asset_class, entry.symbol)] = (canonical, snapshot)
+    return snapshots
+
+
+def _restore_predecessors(
+    snapshots: Mapping[tuple[str, str], tuple[Path, Path]],
+    identities: Sequence[tuple[str, str]],
+) -> None:
+    """Atomically restore only failed identities from verified private bytes."""
+    for identity in identities:
+        pair = snapshots.get(identity)
+        if pair is None:
+            raise RefreshFailure(f"missing predecessor snapshot for {identity[0]}:{identity[1]}")
+        canonical, snapshot = pair
+        _reject_symlink_components(canonical, "canonical predecessor")
+        if canonical.is_symlink() or (canonical.exists() and not canonical.is_file()) or not canonical.parent.is_dir():
+            raise RefreshFailure(f"canonical predecessor cannot be restored safely: {canonical}")
+        temporary = canonical.with_name(f".{canonical.name}.{uuid.uuid4().hex}.restore")
+        try:
+            shutil.copyfile(snapshot, temporary)
+            with temporary.open("rb") as handle:
+                os.fsync(handle.fileno())
+            if _sha256_file(temporary) != _sha256_file(snapshot):
+                raise RefreshFailure(
+                    f"restored predecessor hash mismatch: {identity[0]}:{identity[1]}"
+                )
+            os.replace(temporary, canonical)
+            _fsync_directory(canonical.parent)
+        finally:
+            if temporary.exists():
+                temporary.unlink()
 
 
 def _utc_now() -> str:
@@ -898,7 +974,7 @@ def _refresh_inventory(
     if steps is None:
         steps = []
     preservation_since_verification = False
-    unsafe_failures: list[str] = []
+
     grouped = [
         (asset_class, [entry for entry in inventory if entry.asset_class == asset_class])
         for asset_class in ASSET_CLASSES
@@ -926,6 +1002,10 @@ def _refresh_inventory(
         argv_sha256: str | None = None
         exit_code: int | None = None
         statuses = {entry.symbol: "failed" for entry in entries}
+        predecessor_snapshots = _snapshot_predecessors(
+            config, entries, scratch, ordinal,
+        )
+        restore_identities: list[tuple[str, str]] = []
         result_path = scratch / f"owner-result-{ordinal}-{asset_class}.json"
         try:
             argv = _update_argv(
@@ -949,6 +1029,11 @@ def _refresh_inventory(
                 raise RefreshFailure(f"{asset_class} owner result exit status mismatch")
             if not argv_matches:
                 raise RefreshFailure(f"{asset_class} owner reported argv mismatch")
+            restore_identities = [
+                (asset_class, symbol)
+                for symbol, status in statuses.items()
+                if status == "failed"
+            ]
         except (OSError, subprocess.TimeoutExpired) as exc:
             # A transport-level owner failure provides class-level terminal evidence.
             # Every identity in this batch remains failed; post-refresh integrity
@@ -961,12 +1046,21 @@ def _refresh_inventory(
                         exc,
                     )
                 )
+            statuses = {entry.symbol: "failed" for entry in entries}
+            restore_identities = [(asset_class, entry.symbol) for entry in entries]
         except Exception as exc:
-            unsafe_failures.append(
-                str(exc)
-                if isinstance(exc, RefreshFailure)
-                else f"{asset_class} owner result unavailable"
-            )
+            if owner_outputs is not None:
+                owner_outputs.append({
+                    "asset_class": asset_class,
+                    "symbols": [entry.symbol for entry in entries],
+                    "error": _bounded_owner_output(str(exc)),
+                })
+            # A malformed, contradictory, or otherwise unusable batch result
+            # makes the whole batch failed; unrelated owner batches continue.
+            statuses = {entry.symbol: "failed" for entry in entries}
+            restore_identities = [(asset_class, entry.symbol) for entry in entries]
+        if restore_identities:
+            _restore_predecessors(predecessor_snapshots, restore_identities)
         ended = _utc_now()
         for entry in entries:
             steps.append({
@@ -981,8 +1075,6 @@ def _refresh_inventory(
         verify_source()
     if preservation_since_verification:
         verify_source()
-    if unsafe_failures:
-        raise RefreshFailure(unsafe_failures[0])
     return steps
 
 

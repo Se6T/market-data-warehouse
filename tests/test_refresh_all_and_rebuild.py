@@ -305,6 +305,55 @@ def test_success_refreshes_each_identity_and_publishes_manifest(tmp_path: Path) 
     assert "freshness_checks" not in run_result
 
 
+def test_malformed_owner_result_fails_only_its_batch_and_preserves_predecessors(
+    tmp_path: Path,
+) -> None:
+    warehouse = _warehouse(tmp_path)
+    config = _config(tmp_path, warehouse)
+    predecessor = next(
+        warehouse.glob("data-lake/bronze/asset_class=volatility/symbol=VIX/data.parquet")
+    ).read_bytes()
+
+    def malformed_runner(argv: list[str]) -> subprocess.CompletedProcess[str]:
+        result_path, asset_class, _symbols = _owner_request(argv)
+        if asset_class == "volatility":
+            result_path.write_text("{malformed")
+            return subprocess.CompletedProcess(argv, 1, "", "bad result")
+        return _owner_completed(argv)
+
+    manifest = m0.refresh_all_and_rebuild(
+        config, command_runner=malformed_runner, source_identity=_identity,
+    )
+
+    assert next(
+        warehouse.glob("data-lake/bronze/asset_class=volatility/symbol=VIX/data.parquet")
+    ).read_bytes() == predecessor
+    assert manifest["outcome"] == "degraded"
+    assert manifest["failed_identities"] == [
+        {"asset_class": "volatility", "symbol": "VIX", "status": "failed"}
+    ]
+
+
+def test_unrelated_integrity_contradiction_still_aborts_publication(tmp_path: Path) -> None:
+    warehouse = _warehouse(tmp_path)
+    config = _config(tmp_path, warehouse)
+    old = _seed_old_db(config)
+
+    def contradictory_runner(argv: list[str]) -> subprocess.CompletedProcess[str]:
+        result = _owner_completed(argv)
+        result_path, asset_class, _symbols = _owner_request(argv)
+        if asset_class == "equity":
+            crypto = warehouse / "data-lake" / "bronze" / "asset_class=crypto" / "symbol=BTC" / "data.parquet"
+            crypto.write_bytes(b"unrelated-corruption")
+        return result
+
+    with pytest.raises((m0.RefreshFailure, pa.ArrowInvalid)):
+        m0.refresh_all_and_rebuild(
+            config, command_runner=contradictory_runner, source_identity=_identity,
+        )
+    assert config.db_path.read_bytes() == old
+
+
 def test_public_only_refresh_preserves_broker_assets_and_all_database_partitions(
     tmp_path: Path,
 ) -> None:
@@ -1144,7 +1193,7 @@ def test_owner_exception_or_timeout_isolated_as_failed_step_when_bronze_stays_va
 @pytest.mark.parametrize(
     "failure_kind", ["malformed", "removed", "regressed", "row_count", "changed"],
 )
-def test_failed_identity_integrity_violation_blocks_publication_after_all_attempts(
+def test_failed_owner_mutations_restore_predecessor_and_publish_other_identities(
     tmp_path: Path, failure_kind: str,
 ) -> None:
     warehouse = _warehouse(tmp_path)
@@ -1155,6 +1204,8 @@ def test_failed_identity_integrity_violation_blocks_publication_after_all_attemp
         ) as client:
             client.merge_ticker_rows("AAPL", [_daily_row("2025-01-01", 99)])
     old = _seed_old_db(config)
+    canonical = warehouse / "data-lake/bronze/asset_class=equity/symbol=AAPL/data.parquet"
+    predecessor = canonical.read_bytes()
     calls = 0
 
     def corrupt_failed_equity(argv: list[str]) -> subprocess.CompletedProcess[str]:
@@ -1176,24 +1227,25 @@ def test_failed_identity_integrity_violation_blocks_publication_after_all_attemp
             )
         return _owner_completed(argv)
 
-    with pytest.raises(Exception):
-        m0.refresh_all_and_rebuild(
-            config, command_runner=corrupt_failed_equity, source_identity=_identity,
-        )
+    manifest = m0.refresh_all_and_rebuild(
+        config, command_runner=corrupt_failed_equity, source_identity=_identity,
+    )
 
     assert calls == 4
-    [result_path] = _run_result_paths(config)
-    result_bytes = result_path.read_bytes()
-    result = json.loads(result_bytes)
+    assert canonical.read_bytes() == predecessor
+    assert _run_result_paths(config) == []
+    result = manifest["run_result"]
+    result_bytes = config.manifest_path.read_bytes()
     assert [(step["asset_class"], step["symbol"], step["status"]) for step in result["steps"]] == [
         ("crypto", "BTC", "succeeded"),
         ("equity", "AAPL", "failed"),
         ("futures", "ES_202506", "succeeded"),
         ("volatility", "VIX", "succeeded"),
     ]
-    assert result["outcome"] == "failed"
+    assert result["outcome"] == "degraded"
     assert b"SECRET" not in result_bytes
-    assert config.db_path.read_bytes() == old
+    assert config.db_path.read_bytes() != old
+    assert manifest["publication"]["published"] is True
 
 
 def test_zero_exit_noop_owner_cannot_publish_stale_identity(tmp_path: Path) -> None:
@@ -1861,18 +1913,20 @@ def test_source_mutation_during_owner_call_blocks_publication(tmp_path: Path) ->
     assert config.db_path.read_bytes() == old
 
 
-def test_refresh_rejects_completed_process_argv_mismatch(tmp_path: Path) -> None:
+def test_refresh_isolates_completed_process_argv_mismatch(tmp_path: Path) -> None:
     config = _config(tmp_path, _warehouse(tmp_path))
     old = _seed_old_db(config)
 
     def mismatch(argv: list[str]) -> subprocess.CompletedProcess[str]:
         return _owner_completed(argv, args=["different"])
 
-    with pytest.raises(m0.RefreshFailure, match="reported argv mismatch"):
-        m0.refresh_all_and_rebuild(
-            config, command_runner=mismatch, source_identity=_identity,
-        )
-    assert config.db_path.read_bytes() == old
+    manifest = m0.refresh_all_and_rebuild(
+        config, command_runner=mismatch, source_identity=_identity,
+    )
+    assert manifest["outcome"] == "degraded"
+    assert {step["status"] for step in manifest["steps"]} == {"failed"}
+    assert len(manifest["failed_identities"]) == 4
+    assert config.db_path.read_bytes() != old
 
 
 @pytest.mark.parametrize("asset_class", m0.ASSET_CLASSES)
