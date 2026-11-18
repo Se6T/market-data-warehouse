@@ -26,27 +26,18 @@ def test_cash_acquired_apge_is_absent_from_every_active_projection() -> None:
             assert all("APGE" not in pair for pair in projection.get("pairs", [])), name
 
 
-def test_current_russell_2000_preset_is_exact_sector_union() -> None:
-    sector_files = sorted(
-        path
-        for path in PRESETS.glob("r2k-*.json")
-        if "tier-" not in path.name
-    )
-    sector_tickers: list[str] = []
-    for path in sector_files:
-        tickers = _tickers(path.name)
-        payload = json.loads(path.read_text(encoding="utf-8"))
-        declared = re.search(r"\((\d+) companies\)", payload["description"])
-        assert declared is not None
-        assert int(declared.group(1)) == len(tickers)
-        sector_tickers.extend(tickers)
-
-    current = _tickers("russell-2000-current.json")
-
-    assert len(sector_files) == 11
-    assert len(sector_tickers) == len(set(sector_tickers)) == 1971
-    assert len(current) == len(set(current)) == 1971
-    assert set(current) == set(sector_tickers)
+def test_current_russell_2000_preset_matches_its_issuer_eligibility_record() -> None:
+    # Current IWM holdings are a separate issuer-derived roster, not the
+    # historical sector classification or a permanently fixed company count.
+    payload = json.loads((PRESETS / "russell-2000-current.json").read_text())
+    current = payload["tickers"]
+    provenance = payload["provenance"]
+    counts = provenance["eligibility_counts"]
+    assert current and len(current) == len(set(current)) == counts["eligible_unique_tickers"]
+    assert counts["duplicate_canonical_tickers"] == 0
+    assert payload["source_holdings_as_of"] == provenance["holdings_as_of"]
+    assert provenance["fund_ticker"] == "IWM"
+    assert re.fullmatch(r"[0-9a-f]{64}", provenance["raw_content_sha256"])
     assert {"MDV", "BBBY", "TALK", "LEG", "RMAX", "TWO", "CRNX", "HLX"}.isdisjoint(
         current
     )
