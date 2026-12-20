@@ -11,6 +11,8 @@ services:
       # explicitly approved oquants-live stack; do not allow an inherited shell
       # variable to silently switch this container back to LIVE.
       TRADING_MODE: paper
+      # Persist settings separately so the volume cannot hide updated Gateway binaries.
+      TWS_SETTINGS_PATH: /home/ibgateway/tws_settings
       TWS_ACCEPT_INCOMING: ${TWS_ACCEPT_INCOMING:-accept}
       READ_ONLY_API: ${READ_ONLY_API:-no}
       VNC_SERVER_PASSWORD: ${VNC_SERVER_PASSWORD:-}
@@ -24,7 +26,7 @@ services:
     secrets:
       - ib_password
     volumes:
-      - ib-gateway-settings:/home/ibgateway/Jts
+      - ib-gateway-settings:/home/ibgateway/tws_settings
     healthcheck:
       test: ["CMD-SHELL", "bash -lc '</dev/tcp/127.0.0.1/4004'"]
       interval: 30s
