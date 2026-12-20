@@ -1130,6 +1130,14 @@ def test_failed_refresh_with_same_inputs_keeps_current_bundle_and_error_report(t
     assert result["failed_identities"] == [
         {"asset_class": "equity", "symbol": "AAPL", "status": "failed"},
     ]
+    object.__setattr__(config, "inventory_path", tmp_path / "successful-retry-inventory.json")
+    phases.clear()
+    manifest = m0.refresh_all_and_rebuild(
+        config, command_runner=_runner([]), phase_hook=phases.append, source_identity=_identity,
+    )
+    assert manifest == json.loads(original_manifest)
+    assert "rebuild" not in phases
+    assert list(current.parent.iterdir()) == [current]
 
 
 def test_failed_rebuild_removes_its_database_and_wal(tmp_path: Path, monkeypatch) -> None:
