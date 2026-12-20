@@ -9,11 +9,14 @@ Writes to bronze parquet in the standard warehouse format.
 from __future__ import annotations
 
 import argparse
+import csv
+import io
 import json
+import math
 import os
 import sys
 import uuid
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -52,6 +55,9 @@ def _is_canonical_session(day: str) -> bool:
     return bool(_XNYS_CALENDAR.is_session(day))
 
 CBOE_HISTORICAL_URL = "https://cdn.cboe.com/api/global/delayed_quotes/charts/historical/_{symbol}.json"
+# VXSMH is not available on IBKR and the delayed chart endpoint rejects it.
+# This is Cboe's official daily index history, not a proxy or different series.
+VXSMH_DAILY_URL = "https://cdn-api.cboe.com/api/global/us_indices/daily_prices/VXSMH_History.csv"
 
 # CBOE's public history for these indices has unrecoverable source-side holes
 # (days the index simply did not publish) before these dates. Bronze coverage
@@ -102,6 +108,28 @@ def _symbol_id(symbol: str) -> int:
 
 def fetch_cboe_historical(symbol: str) -> list[dict[str, Any]]:
     """Fetch historical OHLCV data from CBOE's public API."""
+    if symbol == "VXSMH":
+        console.print(f"  Fetching {symbol} from {VXSMH_DAILY_URL}")
+        response = httpx.get(VXSMH_DAILY_URL, timeout=30)
+        response.raise_for_status()
+        reader = csv.DictReader(io.StringIO(response.text))
+        if reader.fieldnames != ["DATE", "OPEN", "HIGH", "LOW", "CLOSE"]:
+            raise ValueError("unexpected Cboe VXSMH daily history columns")
+        bars: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for row in reader:
+            if None in row or any(value is None for value in row.values()):
+                raise ValueError("invalid Cboe VXSMH daily history row")
+            day = datetime.strptime(row['DATE'], '%m/%d/%Y').date().isoformat()
+            opening, high, low, close = (float(row[key]) for key in ('OPEN', 'HIGH', 'LOW', 'CLOSE'))
+            if day in seen or not all(math.isfinite(x) and x > 0 for x in (opening, high, low, close)):
+                raise ValueError(f"invalid Cboe VXSMH daily observation on {day}")
+            if not (low <= min(opening, close) <= max(opening, close) <= high):
+                raise ValueError(f"invalid Cboe VXSMH OHLC on {day}")
+            seen.add(day)
+            bars.append({"date": day, "open": opening, "high": high, "low": low, "close": close, "volume": 0})
+        return bars
+
     url = CBOE_HISTORICAL_URL.format(symbol=symbol)
     console.print(f"  Fetching {symbol} from {url}")
     
