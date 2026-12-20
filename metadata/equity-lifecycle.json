@@ -10,12 +10,36 @@
       "source_excerpt": "On October 23, 2026 ... Merger Sub merged with and into the Company ... as a wholly owned subsidiary of Parent; trading was halted before the opening."
     },
     {
+      "symbol": "ACH",
+      "last_session": "2026-11-23",
+      "effective_date": "2026-11-16",
+      "reason": "listing_transferred_otc",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/75252/000110465926129254/ach-20261116x8k.htm",
+      "source_excerpt": "NYSE suspended common stock on November 16. The same issue began trading OTCQB on November 17 as ACCH; retained November 23 is a snapshot date, not a listed trading date."
+    },
+    {
       "symbol": "ACVA",
       "last_session": "2026-10-16",
       "effective_date": "2026-10-16",
       "reason": "acquired",
       "source_url": "https://www.sec.gov/Archives/edgar/data/1637873/000119312526425225/d139534d8k.htm",
       "source_excerpt": "On October 16, 2026, Merger Sub merged with and into ACV ... with ACV continuing as the surviving corporation and a wholly owned subsidiary of Parent; each share converted into the Offer Price in cash; NYSE suspension requested."
+    },
+    {
+      "symbol": "AES",
+      "last_session": "2026-12-01",
+      "effective_date": "2026-12-02",
+      "reason": "acquired",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/874761/000114036126046489/ef20086798_8k.htm",
+      "source_excerpt": "Merger closed December 2. Trading of common stock on NYSE was suspended prior to the opening of trading on the closing date."
+    },
+    {
+      "symbol": "ARI",
+      "last_session": "2026-11-06",
+      "effective_date": "2026-11-09",
+      "reason": "delisted",
+      "source_url": "https://infomemo.theocc.com/infomemos?number=60175",
+      "source_excerpt": "OCC confirms the last day of trading was November 6. The November 6 Form 8-K confirms cancellation of all common shares upon transfer to the liquidating trust effective November 9."
     },
     {
       "symbol": "ATKR",
@@ -26,12 +50,36 @@
       "source_excerpt": "The Company requested that the NYSE (i) halt trading of the Company Stock on the NYSE prior to the opening of trading on the Closing Date [October 19, 2026]."
     },
     {
+      "symbol": "BIPC",
+      "last_session": "2026-11-20",
+      "effective_date": "2026-11-23",
+      "reason": "acquired",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/2155396/000110465926131209/tm2629882d2_ex99-1.htm",
+      "source_excerpt": "The November 19 arrangement exchanged all BIPC Class A shares for newly issued BIP Inc. shares. The new security commenced trading November 23; do not extend BIPC with BIP history. November 20 is the preceding exchange session, not a certification of a BIPC print."
+    },
+    {
       "symbol": "BLFS",
       "last_session": "2026-10-05",
       "effective_date": "2026-10-06",
       "reason": "acquired",
       "source_url": "https://www.nasdaqtrader.com/TraderNews.aspx?id=ECA2026-716",
       "source_excerpt": "The merger closed prior to the market open on October 6, 2026. Last Trading Date: October 5, 2026."
+    },
+    {
+      "symbol": "BOW",
+      "last_session": "2026-11-27",
+      "effective_date": "2026-11-30",
+      "reason": "acquired",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/2002473/000162828026076185/bow-20261130.htm",
+      "source_excerpt": "Closing 8-K records completion and a request that NYSE suspend trading prior to the opening of trading on November 30."
+    },
+    {
+      "symbol": "BWMN",
+      "last_session": "2026-11-05",
+      "effective_date": "2026-11-09",
+      "reason": "acquired",
+      "source_url": "https://www.nasdaqtrader.com/TraderNews.aspx?id=ECA2026-796",
+      "source_excerpt": "Nasdaq names November 5 the last trading date and November 9 the marketplace effective date for suspension. November 6 closing 8-K confirms the completed merger."
     },
     {
       "symbol": "BZH",
@@ -42,6 +90,14 @@
       "source_excerpt": "Trading of the Shares on the NYSE was halted prior to the opening of trading on the Closing Date [October 20, 2026]."
     },
     {
+      "symbol": "CBZ",
+      "last_session": "2026-10-30",
+      "effective_date": "2026-11-02",
+      "reason": "acquired",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/944148/000119312526442819/d65130d8k.htm",
+      "source_excerpt": "On November 2, 2026 ... the Company notified the New York Stock Exchange ... requested that the NYSE suspend trading ... prior to the opening of trading on November 2, 2026 ... [and] file ... Form 25 to effect the delisting. Existing history is retained unchanged; the registry does not certify provider bars as a final exchange trading session."
+    },
+    {
       "symbol": "CCO",
       "last_session": "2026-10-13",
       "effective_date": "2026-10-14",
@@ -50,12 +106,36 @@
       "source_excerpt": "The merger completed on October 14, 2026; common shares were converted to cash and NYSE trading suspension requested. October 13 is the retained snapshot date, not an assertion of the final trading session. Exclude the cancelled listing without requiring final-bar recovery."
     },
     {
+      "symbol": "CRMT",
+      "last_session": "2026-12-11",
+      "effective_date": "2026-12-02",
+      "reason": "listing_transferred_otc",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/799850/000117184326007890/f8k_120226.htm",
+      "source_excerpt": "The 8-K states Nasdaq suspended common-stock trading on December 2 and the issue moved to OTC Pink Limited as CRMTQ. December 11 is the retained snapshot date, not a listed trading date."
+    },
+    {
       "symbol": "DBRG",
       "last_session": "2026-09-29",
       "effective_date": "2026-09-30",
       "reason": "acquired",
       "source_url": "https://www.sec.gov/Archives/edgar/data/1679688/000110465926112148/tm2626145d9_8k.htm",
       "source_excerpt": "NYSE was asked to suspend trading before the opening of trading on September 30, 2026; common stock converted to $16.00 in cash."
+    },
+    {
+      "symbol": "DSGR",
+      "last_session": "2026-11-30",
+      "effective_date": "2026-12-01",
+      "reason": "acquired",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/703604/000119312526483088/d121289d8k.htm",
+      "source_excerpt": "Closing 8-K records merger completion and a request to suspend Nasdaq trading before the opening on December 1."
+    },
+    {
+      "symbol": "DV",
+      "last_session": "2026-11-27",
+      "effective_date": "2026-11-30",
+      "reason": "acquired",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/1819928/000110465926132642/tm2630612d1_8k.htm",
+      "source_excerpt": "The filing identifies November 27 as the last trading day and records a request for NYSE suspension prior to the November 30 open."
     },
     {
       "symbol": "GBTG",
@@ -74,12 +154,92 @@
       "source_excerpt": "The Common Stock was immediately suspended from trading on the NYSE. The Company Common Stock began trading on the OTC Pink Limited Market on September 30, 2026 under the symbol GETY. Existing snapshot through October 21 is retained, including its already-ingested OTC tail; this is an exchange-feed exclusion, NOT a claim that OTC trading ceased."
     },
     {
+      "symbol": "HZO",
+      "last_session": "2026-11-30",
+      "effective_date": "2026-12-01",
+      "reason": "acquired",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/1057060/000119312526483675/d194454d8k.htm",
+      "source_excerpt": "Following the merger, the company\u2019s shares ceased trading on NYSE prior to the opening of trading on December 1."
+    },
+    {
+      "symbol": "ITGR",
+      "last_session": "2026-11-16",
+      "effective_date": "2026-11-17",
+      "reason": "acquired",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/1114483/000095010326017597/dp256691_8k.htm",
+      "source_excerpt": "Trading of company common shares was suspended prior to the opening of trading on the November 17 closing date."
+    },
+    {
+      "symbol": "KPTI",
+      "last_session": "2026-11-13",
+      "effective_date": "2026-11-11",
+      "reason": "listing_transferred_otc",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/1503802/000119312526448516/d122780d8k.htm",
+      "source_excerpt": "Trading of the Company\u2019s common stock will be suspended on Nasdaq at the opening of business on November 11, 2026; the Company will not appeal. OTC trading is expected under KPTIQ. Existing history through November 13 includes a previously ingested OTC tail; retained unchanged, not admitted as an active Nasdaq listing."
+    },
+    {
+      "symbol": "KVUE",
+      "last_session": "2026-10-30",
+      "effective_date": "2026-11-02",
+      "reason": "acquired",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/1944048/000095015726001147/form8-k.htm",
+      "source_excerpt": "On November 2, 2026 (the 'Closing Date') ... the First Merger ... [was] completed ... [and Kenvue] requested that the NYSE (i) suspend trading ... prior to the open of trading on the Closing Date and (ii) file ... Form 25 to delist and deregister the Kenvue Common Stock. Existing history is retained unchanged; the registry does not certify provider bars as a final exchange trading session."
+    },
+    {
+      "symbol": "LXFR",
+      "last_session": "2026-11-18",
+      "effective_date": "2026-11-19",
+      "reason": "acquired",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/1096056/000207709626000316/ea0312801-8k_luxfer.htm",
+      "source_excerpt": "The November 19 closing 8-K records completion and a request to suspend trading prior to the NYSE open on November 19."
+    },
+    {
+      "symbol": "LXP",
+      "last_session": "2026-10-30",
+      "effective_date": "2026-11-02",
+      "reason": "acquired",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/910108/000110465926121376/tm2628722d1_8k.htm",
+      "source_excerpt": "On November 2, 2026 (the 'Closing Date'), LXP Industrial Trust completed the transactions ... [and] requested that the NYSE suspend trading ... prior to the opening of trading on November 2, 2026, delist ... and file a Form 25. Existing history is retained unchanged; the registry does not certify provider bars as a final exchange trading session."
+    },
+    {
       "symbol": "NATH",
       "last_session": "2026-10-26",
       "effective_date": "2026-10-26",
       "reason": "acquired",
       "source_url": "https://www.sec.gov/Archives/edgar/data/69733/000110465926118639/tm2628126d1_8k.htm",
       "source_excerpt": "On October 26, 2026, the Company completed the transactions; the Company became a wholly-owned subsidiary of Parent; each common share was canceled and ceased to exist; Nasdaq suspension and Form 25 removal requested."
+    },
+    {
+      "symbol": "NWE",
+      "last_session": "2026-11-13",
+      "effective_date": "2026-11-16",
+      "reason": "acquired",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/1993004/000199300426000072/nwe-20261113.htm",
+      "source_excerpt": "The shares of NorthWestern common stock were suspended from trading on Nasdaq prior to the open on November 16. HZN is the surviving Black Hills listing, not price-continuous NWE history."
+    },
+    {
+      "symbol": "PCRX",
+      "last_session": "2026-11-16",
+      "effective_date": "2026-11-18",
+      "reason": "acquired",
+      "source_url": "https://www.nasdaqtrader.com/TraderNews.aspx?id=ECA2026-809",
+      "source_excerpt": "Nasdaq confirms November 16 was the last trading date and November 18 is the marketplace effective date for suspension, following the completed Viatris merger."
+    },
+    {
+      "symbol": "PSNL",
+      "last_session": "2026-11-30",
+      "effective_date": "2026-12-01",
+      "reason": "acquired",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/1527753/000119312526483844/d168910d8k.htm",
+      "source_excerpt": "The closing 8-K records Nasdaq suspension requested effective prior to opening on December 1. Nasdaq ECA2026-870 notes a November 30 after-hours halt."
+    },
+    {
+      "symbol": "RAMP",
+      "last_session": "2026-10-30",
+      "effective_date": "2026-11-02",
+      "reason": "acquired",
+      "source_url": "https://liveramp.com/news/publicis-groupe-completes-liveramp-acquisition",
+      "source_excerpt": "2nd November 2026 \u2013 Paris \u2013 Publicis Groupe ... announced the closing of its acquisition of LiveRamp. Existing history is retained unchanged; the registry does not certify provider bars as a final exchange trading session."
     },
     {
       "symbol": "SLP",
@@ -90,12 +250,44 @@
       "source_excerpt": "The Merger has been completed; the Company Common Shares are no longer listed on Nasdaq as of October 6, 2026."
     },
     {
+      "symbol": "SSTI",
+      "last_session": "2026-11-17",
+      "effective_date": "2026-11-19",
+      "reason": "acquired",
+      "source_url": "https://www.nasdaqtrader.com/TraderNews.aspx?id=ECA2026-828",
+      "source_excerpt": "Nasdaq confirms the merger closed before the November 18 open, last trading date November 17, and marketplace suspension effective November 19."
+    },
+    {
       "symbol": "TBPH",
       "last_session": "2026-09-23",
       "effective_date": "2026-09-23",
       "reason": "acquired",
       "source_url": "https://www.sec.gov/Archives/edgar/data/1583107/000110465926109979/tm2625984d1_8k.htm",
       "source_excerpt": "Completion on September 23, 2026; the Company became a wholly owned subsidiary of Parent; Nasdaq suspension/delisting requested. ZYME is not substituted for TBPH history."
+    },
+    {
+      "symbol": "TECH",
+      "last_session": "2026-12-01",
+      "effective_date": "2026-12-02",
+      "reason": "acquired",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/842023/000114036126046493/ef20086889_8k.htm",
+      "source_excerpt": "Following Merck\u2019s acquisition, the common stock ceased trading prior to the opening of Nasdaq on December 2."
+    },
+    {
+      "symbol": "UTZ",
+      "last_session": "2026-11-19",
+      "effective_date": "2026-11-20",
+      "reason": "acquired",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/1739566/000119312526470261/d165801d8k.htm",
+      "source_excerpt": "Trading of class A common stock on NYSE was suspended prior to the open on the November 20 closing date."
+    },
+    {
+      "symbol": "VAL",
+      "last_session": "2026-11-30",
+      "effective_date": "2026-12-01",
+      "reason": "acquired",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/314808/000114036126046401/ef20086777_8k.htm",
+      "source_excerpt": "Trading of the Valaris shares on NYSE was suspended prior to the opening on December 1, and Form 25 was filed that day."
     },
     {
       "symbol": "WALD",
