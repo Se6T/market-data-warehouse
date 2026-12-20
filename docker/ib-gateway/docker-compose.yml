@@ -1,6 +1,7 @@
 services:
   ib-gateway:
-    image: ghcr.io/gnzsnz/ib-gateway:stable
+    # PAPER Gateway 10.50.1l, verified with a historical-data request.
+    image: ghcr.io/gnzsnz/ib-gateway@sha256:4fd5f2c8e79139dbb48fa8ea16592efb33fec6d803ab1e6232d765e9877f7425
     restart: unless-stopped
     environment:
       TWS_USERID: ${TWS_USERID}
