@@ -1226,7 +1226,7 @@ class TestMain:
 
     @pytest.mark.integration
     def test_partial_fallback_leaves_symbol_failed_when_target_still_missing(self, tmp_path, monkeypatch):
-        """main() publishes what it can but fails the ticker if dates still remain unresolved."""
+        """An incomplete update fails without changing the prior snapshot."""
         monkeypatch.setattr("sys.argv", ["daily_update.py"])
         bronze_dir = tmp_path / "bronze"
         _seed_bronze(
@@ -1242,6 +1242,8 @@ class TestMain:
             ]
         )
 
+        snapshot = bronze_dir / "symbol=AAPL" / "data.parquet"
+        predecessor = snapshot.read_bytes()
         today = date(2025, 1, 3)
         mock_ib = _mock_ib_instance({"AAPL": []})
         mock_fallback = _mock_fallback_instance(
@@ -1272,14 +1274,10 @@ class TestMain:
             mock_date.today.return_value = today
             mock_date.fromisoformat = date.fromisoformat
             mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
-            main()
+            result = main()
 
-        with BronzeClient(bronze_dir=bronze_dir) as bronze:
-            rows = bronze.read_symbol_rows("AAPL")
-        assert [row["trade_date"] for row in rows] == [
-            "2025-01-01",
-            "2025-01-02",
-        ]
+        assert result == 1
+        assert snapshot.read_bytes() == predecessor
 
     @pytest.mark.integration
     def test_preset_filter(self, tmp_path, monkeypatch):
