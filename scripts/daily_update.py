@@ -38,7 +38,7 @@ import sys
 import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Sequence
+from typing import Mapping, Sequence
 
 from ib_insync import Future, Index, Stock
 from rich.console import Console
@@ -49,7 +49,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from clients.bronze_client import BronzeClient
-from clients.daily_bar_fallback import DailyBarFallbackClient
+from clients.daily_bar_fallback import DailyBarFallbackClient, issuer_lookup_symbol
 from clients.ib_client import IBClient, IBError
 from clients.historical_provider import create_ib_client_or_adapter
 from scripts._refresh_result import write_result
@@ -455,6 +455,8 @@ async def fetch_batch(
     ib: IBClient,
     max_concurrent: int = 6,
     asset_class: str = "equity",
+    *,
+    lookup_symbols: Mapping[str, str] | None = None,
 ) -> dict[str, list]:
     """Fetch bars for a batch of tickers. Returns ``{ticker: bars}``."""
     semaphore = asyncio.Semaphore(max_concurrent)
@@ -462,7 +464,9 @@ async def fetch_batch(
 
     async def _safe_fetch(ticker: str, duration: str) -> tuple[str, list]:
         try:
-            return await fetch_ticker_update(ticker, duration, ib, semaphore, asset_class=asset_class)
+            lookup = (lookup_symbols or {}).get(ticker, ticker)
+            _, bars = await fetch_ticker_update(lookup, duration, ib, semaphore, asset_class=asset_class)
+            return ticker, bars
         except (IBError, Exception) as exc:
             console.print(f"    [red]{ticker}: {type(exc).__name__} — {exc}[/red]")
             return (ticker, [])
@@ -677,16 +681,48 @@ def main(argv: Sequence[str] | None = None):
                     f" ({len(batch)} tickers)[/bold]"
                 )
 
+                lookups: dict[str, str] = {}
+                prior_lookups: dict[str, str] = {}
+                if asset_class == "equity":
+                    for ticker, _ in batch:
+                        first = date.fromisoformat(latest_dates[ticker]) + timedelta(days=1)
+                        current_lookup = issuer_lookup_symbol(ticker, target)
+                        first_lookup = issuer_lookup_symbol(ticker, first)
+                        if current_lookup != ticker:
+                            lookups[ticker] = current_lookup
+                        if first_lookup != current_lookup:
+                            prior_lookups[ticker] = first_lookup
                 ticker_bars = ib.ib.run(
                     fetch_batch(batch, ib, max_concurrent=args.max_concurrent,
-                                asset_class=asset_class)
+                                asset_class=asset_class, lookup_symbols=lookups)
                 )
+                prior_bars = ib.ib.run(
+                    fetch_batch([(ticker, duration) for ticker, duration in batch if ticker in prior_lookups],
+                                ib, max_concurrent=args.max_concurrent,
+                                asset_class=asset_class, lookup_symbols=prior_lookups)
+                ) if prior_lookups else {}
 
-                for ticker, duration in batch:
+                for ticker, _ in batch:
                     bars = ticker_bars.get(ticker, [])
                     valid_bars, issues = validate_bars(bars, ticker, asset_class=asset_class)
                     total_issues.extend(issues)
                     total_validated += len(bars)
+                    if ticker in prior_lookups:
+                        # The successor's pre-transition data may belong to a
+                        # different security. Admit only matching-date lookups.
+                        previous = prior_bars.get(ticker, [])
+                        valid_prior, prior_issues = validate_bars(previous, ticker, asset_class=asset_class)
+                        total_issues.extend(prior_issues)
+                        total_validated += len(previous)
+                        valid_bars = [
+                            bar
+                            for lookup, series in (
+                                (lookups.get(ticker, ticker), valid_bars),
+                                (prior_lookups[ticker], valid_prior),
+                            )
+                            for bar in series
+                            if issuer_lookup_symbol(ticker, date.fromisoformat(str(bar.date))) == lookup
+                        ]
 
                     # Filter to only bars after the latest parquet date
                     latest = date.fromisoformat(latest_dates[ticker])
@@ -735,6 +771,15 @@ def main(argv: Sequence[str] | None = None):
                         tickers_failed += 1
                         continue
 
+                    remaining_dates = get_missing_trading_dates(latest, target, valid_bars)
+                    if remaining_dates:
+                        console.print(
+                            f"  [yellow]{ticker}[/yellow]: not published; "
+                            f"still missing {', '.join(d.isoformat() for d in remaining_dates)}"
+                        )
+                        tickers_failed += 1
+                        continue
+
                     symbol_id = bronze.get_symbol_id(ticker)
                     if asset_class == "futures":
                         root, expiry = ticker.rsplit("_", 1)
@@ -750,17 +795,7 @@ def main(argv: Sequence[str] | None = None):
                         console.print(f"  [red]{ticker}: publication failed[/red]")
                         tickers_failed += 1
                         continue
-                    remaining_dates = get_missing_trading_dates(latest, target, valid_bars)
                     total_inserted += inserted
-
-                    if remaining_dates:
-                        console.print(
-                            f"  [yellow]{ticker}[/yellow]: "
-                            f"{inserted} bar{'s' if inserted != 1 else ''} published, "
-                            f"still missing {', '.join(d.isoformat() for d in remaining_dates)}"
-                        )
-                        tickers_failed += 1
-                        continue
 
                     tickers_updated += 1
                     statuses[ticker] = "succeeded"

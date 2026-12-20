@@ -190,6 +190,170 @@ def _run_result_paths(config: m0.RefreshConfig) -> list[Path]:
     )
 
 
+def test_owner_output_truncation_preserves_bounded_diagnostics() -> None:
+    value = "prefix\n" + "x" * (m0.MAX_OWNER_OUTPUT_BYTES * 2) + "\ntail-marker"
+
+    bounded = m0._bounded_owner_output(value)
+
+    assert len(bounded.encode("utf-8")) <= m0.MAX_OWNER_OUTPUT_BYTES
+    assert bounded.startswith("prefix\n")
+    assert bounded.endswith("tail-marker")
+    assert "[output truncated]" in bounded
+
+
+def test_canonical_predecessor_path_and_hash_gates_reject_aliases(
+    tmp_path: Path,
+) -> None:
+    config = _config(tmp_path, _warehouse(tmp_path))
+    entry = next(iter(m0.discover_inventory(config.warehouse / "data-lake" / "bronze")))
+
+    missing = m0.replace(entry, path="asset_class=crypto/symbol=BTC/missing.parquet")
+    with pytest.raises(m0.RefreshFailure, match="not a regular file"):
+        m0._canonical_inventory_path(config, missing)
+
+    escaped = config.warehouse / "data-lake" / "escaped.parquet"
+    escaped.write_bytes(b"outside bronze")
+    escaping = m0.replace(entry, path="../escaped.parquet")
+    with pytest.raises(m0.RefreshFailure, match="escapes bronze root"):
+        m0._canonical_inventory_path(config, escaping)
+
+    wrong_hash = m0.replace(entry, sha256="0" * 64)
+    with pytest.raises(m0.RefreshFailure, match="hash differs"):
+        m0._canonical_inventory_path(config, wrong_hash)
+
+
+def test_predecessor_snapshot_budget_and_integrity_gates_fail_closed(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    config = _config(tmp_path, _warehouse(tmp_path))
+    entry = next(iter(m0.discover_inventory(config.warehouse / "data-lake" / "bronze")))
+
+    with monkeypatch.context() as tight_budget:
+        tight_budget.setattr(m0, "MAX_PREDECESSOR_SNAPSHOT_BYTES", 0)
+        with pytest.raises(m0.RefreshFailure, match="scratch budget"):
+            m0._snapshot_predecessors(config, [entry], tmp_path / "budget", 0)
+
+    real_copyfile = shutil.copyfile
+
+    def corrupt_copy(source: Path, destination: Path) -> None:
+        real_copyfile(source, destination)
+        destination.write_bytes(destination.read_bytes() + b"corruption")
+
+    monkeypatch.setattr(m0.shutil, "copyfile", corrupt_copy)
+    with pytest.raises(m0.RefreshFailure, match="snapshot hash differs"):
+        m0._snapshot_predecessors(config, [entry], tmp_path / "corrupt", 0)
+
+
+@pytest.mark.parametrize("kind", ["missing_pair", "directory_canonical"])
+def test_predecessor_restore_requires_a_safe_canonical_target(
+    tmp_path: Path, kind: str,
+) -> None:
+    identity = ("equity", "AAPL")
+    if kind == "missing_pair":
+        pairs = {}
+    else:
+        canonical = tmp_path / "canonical.parquet"
+        canonical.mkdir()
+        snapshot = tmp_path / "snapshot.parquet"
+        snapshot.write_bytes(b"snapshot")
+        pairs = {identity: (canonical, snapshot)}
+
+    with pytest.raises(m0.RefreshFailure, match="predecessor"):
+        m0._restore_predecessors(pairs, [identity])
+
+
+def test_predecessor_restore_removes_a_temporary_file_after_hash_failure(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    canonical = tmp_path / "canonical.parquet"
+    canonical.write_bytes(b"old")
+    snapshot = tmp_path / "snapshot.parquet"
+    snapshot.write_bytes(b"new")
+    real_copyfile = shutil.copyfile
+
+    def corrupt_restore(source: Path, destination: Path) -> None:
+        real_copyfile(source, destination)
+        if destination.name.startswith(".canonical.parquet."):
+            destination.write_bytes(destination.read_bytes() + b"corruption")
+
+    monkeypatch.setattr(m0.shutil, "copyfile", corrupt_restore)
+    with pytest.raises(m0.RefreshFailure, match="restored predecessor hash mismatch"):
+        m0._restore_predecessors(
+            {("equity", "AAPL"): (canonical, snapshot)}, [("equity", "AAPL")]
+        )
+
+    assert canonical.read_bytes() == b"old"
+    assert not list(tmp_path.glob(".canonical.parquet.*.restore"))
+
+
+def test_post_inventory_rejects_identity_row_count_and_failed_hash_changes() -> None:
+    entry = m0.InventoryEntry(
+        "equity", "AAPL", "asset_class=equity/symbol=AAPL/data.parquet", "a" * 64,
+        2, "2025-01-02", stable_symbol_id("AAPL"), m0.SYMBOL_SCHEMA, "b" * 64,
+    )
+    as_of = date(2025, 1, 2)
+
+    with pytest.raises(m0.RefreshFailure, match="identities changed"):
+        m0._validate_post_inventory([entry], [m0.replace(entry, symbol="MSFT")], as_of)
+
+    with pytest.raises(m0.RefreshFailure, match="row count regressed"):
+        m0._validate_post_inventory([entry], [m0.replace(entry, rows=1)], as_of)
+
+    with pytest.raises(m0.RefreshFailure, match="failed identity changed"):
+        m0._validate_post_inventory(
+            [entry],
+            [m0.replace(entry, sha256="c" * 64)],
+            as_of,
+            failed_identities=[("equity", "AAPL")],
+        )
+
+
+@pytest.mark.parametrize(
+    ("document", "message"),
+    [
+        ({"schema_version": 2, "entries": []}, "invalid equity lifecycle registry"),
+        ({"schema_version": 1, "entries": {}}, "invalid equity lifecycle entries"),
+        (
+            {
+                "schema_version": 1,
+                "entries": [{
+                    "symbol": "AAPL", "last_session": "2025-01-03",
+                    "effective_date": "2025-01-02", "reason": "acquired",
+                    "source_url": "https://example.test/aapl",
+                    "source_excerpt": "Fixture ordering violation",
+                }],
+            },
+            "date ordering invalid",
+        ),
+    ],
+)
+def test_equity_lifecycle_registry_validation_is_fail_closed(
+    tmp_path: Path, document: dict, message: str,
+) -> None:
+    config = _config(tmp_path, _warehouse(tmp_path))
+    registry = config.repo_root / "metadata" / "equity-lifecycle.json"
+    registry.parent.mkdir()
+    registry.write_text(json.dumps(document))
+
+    with pytest.raises(m0.RefreshFailure, match=message):
+        m0._terminal_equities(config, m0.discover_inventory(
+            config.warehouse / "data-lake" / "bronze",
+        ))
+
+
+def test_ingestion_report_requires_a_list_of_failed_identities(
+    tmp_path: Path,
+) -> None:
+    config = _config(tmp_path, _warehouse(tmp_path))
+    with patch.object(
+        m0, "_run_result_document", return_value={"failed_identities": "not-a-list"},
+    ):
+        with pytest.raises(m0.RefreshFailure, match="must be a list"):
+            m0._ingestion_report(
+                config, run_id="run", started_at="started", audit={}, failure=None,
+            )
+
+
 def test_discover_inventory_is_complete_canonical_and_content_bound(tmp_path: Path) -> None:
     warehouse = _warehouse(tmp_path)
     inventory = m0.discover_inventory(warehouse / "data-lake" / "bronze")
@@ -303,6 +467,55 @@ def test_success_refreshes_each_identity_and_publishes_manifest(tmp_path: Path) 
     assert report["owner_outputs"]
     assert "freshness_checks" not in manifest  # strict PE consumer schema is unchanged
     assert "freshness_checks" not in run_result
+
+
+def test_malformed_owner_result_fails_only_its_batch_and_preserves_predecessors(
+    tmp_path: Path,
+) -> None:
+    warehouse = _warehouse(tmp_path)
+    config = _config(tmp_path, warehouse)
+    predecessor = next(
+        warehouse.glob("data-lake/bronze/asset_class=volatility/symbol=VIX/data.parquet")
+    ).read_bytes()
+
+    def malformed_runner(argv: list[str]) -> subprocess.CompletedProcess[str]:
+        result_path, asset_class, _symbols = _owner_request(argv)
+        if asset_class == "volatility":
+            result_path.write_text("{malformed")
+            return subprocess.CompletedProcess(argv, 1, "", "bad result")
+        return _owner_completed(argv)
+
+    manifest = m0.refresh_all_and_rebuild(
+        config, command_runner=malformed_runner, source_identity=_identity,
+    )
+
+    assert next(
+        warehouse.glob("data-lake/bronze/asset_class=volatility/symbol=VIX/data.parquet")
+    ).read_bytes() == predecessor
+    assert manifest["outcome"] == "degraded"
+    assert manifest["failed_identities"] == [
+        {"asset_class": "volatility", "symbol": "VIX", "status": "failed"}
+    ]
+
+
+def test_unrelated_integrity_contradiction_still_aborts_publication(tmp_path: Path) -> None:
+    warehouse = _warehouse(tmp_path)
+    config = _config(tmp_path, warehouse)
+    old = _seed_old_db(config)
+
+    def contradictory_runner(argv: list[str]) -> subprocess.CompletedProcess[str]:
+        result = _owner_completed(argv)
+        result_path, asset_class, _symbols = _owner_request(argv)
+        if asset_class == "equity":
+            crypto = warehouse / "data-lake" / "bronze" / "asset_class=crypto" / "symbol=BTC" / "data.parquet"
+            crypto.write_bytes(b"unrelated-corruption")
+        return result
+
+    with pytest.raises((m0.RefreshFailure, pa.ArrowInvalid)):
+        m0.refresh_all_and_rebuild(
+            config, command_runner=contradictory_runner, source_identity=_identity,
+        )
+    assert config.db_path.read_bytes() == old
 
 
 def test_public_only_refresh_preserves_broker_assets_and_all_database_partitions(
@@ -535,7 +748,7 @@ def test_reported_persistent_fsync_failure_keeps_reader_on_predecessor(
     audit_failure = OSError("failure audit fsync failed")
     real_replace, real_fsync = os.replace, m0._fsync_directory
     real_resolve = m0.resolve_current_bundle
-    replacements = parent_fsyncs = resolutions = 0
+    replacements = parent_fsyncs = 0
 
     def replace(source, destination) -> None:
         nonlocal replacements
@@ -553,9 +766,7 @@ def test_reported_persistent_fsync_failure_keeps_reader_on_predecessor(
         real_fsync(path)
 
     def resolve(db_path: Path, manifest_path: Path) -> m0.PublishedBundle:
-        nonlocal resolutions
-        resolutions += 1
-        if resolutions == 2:
+        if parent_fsyncs >= 3:
             raise OSError("reconciliation read failed")
         return real_resolve(db_path, manifest_path)
 
@@ -1056,6 +1267,87 @@ def test_owner_failure_isolated_in_canonical_order_and_publishes_degraded_bundle
     assert b"SECRET" not in config.manifest_path.read_bytes()
 
 
+def test_failed_refresh_with_same_inputs_keeps_current_bundle_and_error_report(tmp_path: Path) -> None:
+    config = _config(tmp_path, _warehouse(tmp_path))
+    m0.refresh_all_and_rebuild(config, command_runner=_runner([]), source_identity=_identity)
+    current = config.db_path.parent.resolve()
+    original_manifest = config.manifest_path.read_bytes()
+    object.__setattr__(config, "inventory_path", tmp_path / "retry-inventory.json")
+
+    def owner(argv: list[str]) -> subprocess.CompletedProcess[str]:
+        return _owner_completed(argv, failed=frozenset({"AAPL"}).intersection(_owner_request(argv)[2]))
+
+    phases: list[str] = []
+    with pytest.raises(m0.RefreshFailure, match="unchanged from current publication"):
+        m0.refresh_all_and_rebuild(
+            config, command_runner=owner, phase_hook=phases.append, source_identity=_identity,
+        )
+    assert "rebuild" not in phases
+    assert list(current.parent.iterdir()) == [current]
+    assert config.db_path.parent.resolve() == current
+    assert config.manifest_path.read_bytes() == original_manifest
+    [result_path] = _run_result_paths(config)
+    result = json.loads(result_path.read_text())
+    assert result["outcome"] == "failed"
+    assert result["failed_identities"] == [
+        {"asset_class": "equity", "symbol": "AAPL", "status": "failed"},
+    ]
+    object.__setattr__(config, "inventory_path", tmp_path / "successful-retry-inventory.json")
+    phases.clear()
+    manifest = m0.refresh_all_and_rebuild(
+        config, command_runner=_runner([]), phase_hook=phases.append, source_identity=_identity,
+    )
+    assert manifest == json.loads(original_manifest)
+    assert "rebuild" not in phases
+    assert list(current.parent.iterdir()) == [current]
+
+
+def test_failed_rebuild_removes_its_database_and_wal(tmp_path: Path, monkeypatch) -> None:
+    config = _config(tmp_path, _warehouse(tmp_path))
+
+    def failed_build(_config: m0.RefreshConfig, database: Path) -> None:
+        database.write_bytes(b"unfinished")
+        Path(f"{database}.wal").write_bytes(b"unfinished WAL")
+        raise OSError("rebuild interrupted")
+
+    monkeypatch.setattr(m0, "_build_database", failed_build)
+    with pytest.raises(OSError, match="rebuild interrupted"):
+        m0.refresh_all_and_rebuild(config, command_runner=_runner([]), source_identity=_identity)
+    assert not list(config.db_path.parent.parent.glob(".market.duckdb.*.tmp*"))
+
+
+def test_snapshot_pruning_preserves_current_open_and_unreviewed_bundles(tmp_path: Path) -> None:
+    from scripts import prune_database_snapshots as prune
+
+    config = _config(tmp_path, _warehouse(tmp_path))
+    generations = []
+    for _ in range(4):
+        _seed_old_db(config)
+        generations.append(config.db_path.parent.resolve())
+        (config.db_path.parent.parent / "old.tmp").unlink()
+    unused, in_use, unreviewed, current = generations
+    approved = {unused.name, in_use.name, current.name}
+    with (in_use / config.db_path.name).open("rb"):
+        assert prune.prune(config.warehouse, approved, apply=False) == [unused.name]
+        assert unused.is_dir()
+        assert prune.prune(config.warehouse, approved, apply=True) == [unused.name]
+    assert not unused.exists()
+    assert unreviewed.is_dir() and in_use.is_dir() and current.is_dir()
+    assert config.db_path.read_bytes() == b"existing-database-must-survive"
+
+
+def test_snapshot_pruning_refuses_persistent_recovery_marker(tmp_path: Path) -> None:
+    from scripts import prune_database_snapshots as prune
+
+    config = _config(tmp_path, _warehouse(tmp_path))
+    _seed_old_db(config)
+    generation = config.db_path.parent.resolve()
+    m0._recovery_marker(config.db_path.parent).write_text('{"state":"pending"}')
+    with pytest.raises(m0.RefreshFailure, match="recovery"):
+        prune.prune(config.warehouse, {generation.name}, apply=True)
+    assert generation.exists()
+
+
 def test_failed_identity_retains_prior_bronze_rows_in_degraded_duckdb(tmp_path: Path) -> None:
     warehouse = _warehouse(tmp_path)
     config = _config(tmp_path, warehouse)
@@ -1144,7 +1436,7 @@ def test_owner_exception_or_timeout_isolated_as_failed_step_when_bronze_stays_va
 @pytest.mark.parametrize(
     "failure_kind", ["malformed", "removed", "regressed", "row_count", "changed"],
 )
-def test_failed_identity_integrity_violation_blocks_publication_after_all_attempts(
+def test_failed_owner_mutations_restore_predecessor_and_publish_other_identities(
     tmp_path: Path, failure_kind: str,
 ) -> None:
     warehouse = _warehouse(tmp_path)
@@ -1155,6 +1447,8 @@ def test_failed_identity_integrity_violation_blocks_publication_after_all_attemp
         ) as client:
             client.merge_ticker_rows("AAPL", [_daily_row("2025-01-01", 99)])
     old = _seed_old_db(config)
+    canonical = warehouse / "data-lake/bronze/asset_class=equity/symbol=AAPL/data.parquet"
+    predecessor = canonical.read_bytes()
     calls = 0
 
     def corrupt_failed_equity(argv: list[str]) -> subprocess.CompletedProcess[str]:
@@ -1176,24 +1470,25 @@ def test_failed_identity_integrity_violation_blocks_publication_after_all_attemp
             )
         return _owner_completed(argv)
 
-    with pytest.raises(Exception):
-        m0.refresh_all_and_rebuild(
-            config, command_runner=corrupt_failed_equity, source_identity=_identity,
-        )
+    manifest = m0.refresh_all_and_rebuild(
+        config, command_runner=corrupt_failed_equity, source_identity=_identity,
+    )
 
     assert calls == 4
-    [result_path] = _run_result_paths(config)
-    result_bytes = result_path.read_bytes()
-    result = json.loads(result_bytes)
+    assert canonical.read_bytes() == predecessor
+    assert _run_result_paths(config) == []
+    result = manifest["run_result"]
+    result_bytes = config.manifest_path.read_bytes()
     assert [(step["asset_class"], step["symbol"], step["status"]) for step in result["steps"]] == [
         ("crypto", "BTC", "succeeded"),
         ("equity", "AAPL", "failed"),
         ("futures", "ES_202506", "succeeded"),
         ("volatility", "VIX", "succeeded"),
     ]
-    assert result["outcome"] == "failed"
+    assert result["outcome"] == "degraded"
     assert b"SECRET" not in result_bytes
-    assert config.db_path.read_bytes() == old
+    assert config.db_path.read_bytes() != old
+    assert manifest["publication"]["published"] is True
 
 
 def test_zero_exit_noop_owner_cannot_publish_stale_identity(tmp_path: Path) -> None:
@@ -1861,18 +2156,20 @@ def test_source_mutation_during_owner_call_blocks_publication(tmp_path: Path) ->
     assert config.db_path.read_bytes() == old
 
 
-def test_refresh_rejects_completed_process_argv_mismatch(tmp_path: Path) -> None:
+def test_refresh_isolates_completed_process_argv_mismatch(tmp_path: Path) -> None:
     config = _config(tmp_path, _warehouse(tmp_path))
     old = _seed_old_db(config)
 
     def mismatch(argv: list[str]) -> subprocess.CompletedProcess[str]:
         return _owner_completed(argv, args=["different"])
 
-    with pytest.raises(m0.RefreshFailure, match="reported argv mismatch"):
-        m0.refresh_all_and_rebuild(
-            config, command_runner=mismatch, source_identity=_identity,
-        )
-    assert config.db_path.read_bytes() == old
+    manifest = m0.refresh_all_and_rebuild(
+        config, command_runner=mismatch, source_identity=_identity,
+    )
+    assert manifest["outcome"] == "degraded"
+    assert {step["status"] for step in manifest["steps"]} == {"failed"}
+    assert len(manifest["failed_identities"]) == 4
+    assert config.db_path.read_bytes() != old
 
 
 @pytest.mark.parametrize("asset_class", m0.ASSET_CLASSES)

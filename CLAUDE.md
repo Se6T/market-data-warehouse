@@ -270,8 +270,13 @@ identity still has the exact pre-refresh valid Parquet data, and every identity
 has a valid schema/identity, non-regressing row count/latest session, and no
 session later than the requested as-of date. Successful identities must still
 meet their normal freshness requirements. Any changed, removed, malformed, or
-regressed failed identity—or any global validation/publication fault—publishes
-nothing and returns failure.
+regressed failed identity is restored from its verified predecessor snapshot;
+malformed owner results fail the whole affected batch but do not stop later
+classes. If predecessor restoration or any global validation/publication fault
+fails, nothing is published and the command returns failure. Snapshots are
+bounded private scratch and canonical paths are symlink-guarded and replaced
+atomically under the existing warehouse lock; source-integrity and identity-set
+gates remain fail-closed.
 
 It builds all asset classes together in a temporary DuckDB, validates exact
 schemas/types/indexes/constraints and per-identity counts/latest sessions,

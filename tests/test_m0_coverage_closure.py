@@ -971,11 +971,18 @@ def test_vxm_post_owner_inventory_guards(tmp_path: Path, failure: str) -> None:
             )
 
 
-def test_batch_owner_exit_code_must_match_exact_symbol_statuses(tmp_path: Path) -> None:
-    config = _config(tmp_path)
-    entry = _entry("crypto", "BTC")
+def test_batch_owner_exit_mismatch_is_failed_and_its_predecessor_restored(tmp_path: Path) -> None:
+    from tests.test_refresh_all_and_rebuild import _config as warehouse_config, _warehouse
+
+    config = warehouse_config(tmp_path, _warehouse(tmp_path))
+    bronze = config.warehouse / "data-lake/bronze"
+    entry = next(item for item in m0.discover_inventory(bronze) if item.asset_class == "crypto")
+    canonical = bronze / entry.path
+    predecessor = canonical.read_bytes()
+    owner_outputs: list[dict[str, object]] = []
 
     def mismatched_exit(argv: list[str]) -> subprocess.CompletedProcess[str]:
+        canonical.write_bytes(b"partial owner write")
         result_path = Path(argv[argv.index("--result-json") + 1])
         result_path.write_text(json.dumps({
             "schema_version": 1,
@@ -985,8 +992,12 @@ def test_batch_owner_exit_code_must_match_exact_symbol_statuses(tmp_path: Path) 
         }))
         return subprocess.CompletedProcess(argv, 1, "", "")
 
-    with pytest.raises(m0.RefreshFailure, match="exit status mismatch"):
-        m0._refresh_inventory(config, [entry], mismatched_exit, tmp_path)
+    steps = m0._refresh_inventory(
+        config, [entry], mismatched_exit, tmp_path, owner_outputs=owner_outputs,
+    )
+    assert len(steps) == 1 and steps[0]["status"] == "failed"
+    assert canonical.read_bytes() == predecessor
+    assert any("exit status mismatch" in str(row.get("error", "")) for row in owner_outputs)
 
 
 def test_database_rejects_futures_identity_without_exact_expiry_suffix(tmp_path: Path) -> None:

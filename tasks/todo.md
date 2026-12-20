@@ -56,3 +56,12 @@ Restore the hardened `refresh_all_and_rebuild.py` transaction expected by Portfo
 - depends_on: [task-4-real-refresh]
 - Run MDW 100% coverage gates and Portfolio Engine full CI/build/installed-wheel/read-only admission gates.
 - Status: done. MDW CI, Portfolio Engine CI, the 1,688-test local suite, and real read-only bundle admission passed.
+
+# Current Plan — MDW Producer Failure Isolation Repair
+
+- regressions depends_on: [] — add coverage for failed-owner mutation, malformed batch results, and integrity contradictions.
+- implementation depends_on: [regressions] — snapshot each owner batch, verify immutable predecessor hashes, and atomically restore only affected canonical identities with symlink guards.
+- docs depends_on: [implementation] — document the scoped degraded-publication contract.
+- verification depends_on: [implementation, docs] — run focused, warning-strict, normal, and coverage suites; inspect and commit the coherent tree.
+
+No deployment, broker/service action, network refresh, or push is authorized by this source change.

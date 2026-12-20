@@ -376,12 +376,20 @@ complete inventory has valid schemas/identities, non-regressing row counts and
 latest sessions, and no data beyond the requested as-of date. Successful
 identities must meet their ordinary freshness target.
 
+Before each owner invocation, the producer copies that batch's canonical
+predecessors into bounded private scratch after verifying their inventory
+SHA-256 values. A failed, timed-out, malformed, or contradictory owner result
+restores only the affected batch identities from those exact bytes through the
+existing warehouse lock and guarded atomic file replacement. This keeps one
+producer failure from vetoing unrelated classes while preserving fail-closed
+identity-set, source-integrity, schema, database, and publication gates.
+
 An initial VXM discovery/refresh failure is fatal when no valid dated VXM
 predecessor exists to preserve; such a run cannot publish a degraded generation.
 
-If a failed owner changes, removes, corrupts, or regresses its identity—or if
-any global integrity or publication check fails—nothing is published and the
-command exits unsuccessfully. A published manifest and its embedded `run_result`
+If restoration cannot prove the canonical predecessor or any global integrity
+or publication check fails, nothing is published and the command exits
+unsuccessfully. A published manifest and its embedded `run_result`
 carry the `succeeded` or `degraded` outcome, every terminal step status, and a
 canonical failed-identity list without owner stderr or other command output. The
 `--preserve-broker-assets` mode continues to mark equity/futures as `preserved`
@@ -548,6 +556,30 @@ clickhouse-client --query "SELECT version()"
 ```
 
 ---
+
+## DuckDB snapshot retention
+
+When a refresh reports failures and its canonical market data matches the
+current publication, it records the failed owners in the ingestion report
+without building another database or touching `current`. A partial refresh
+that really adds or corrects data can still publish its validated result with
+failed identities flagged. Failed builds discard their temporary database and WAL.
+An identical successful retry for the same session and producer revision reuses
+the existing successful publication after validation.
+
+To reclaim old snapshots, first check saved research and operational references
+by generation ID and database digest. In a maintenance window, give the tool a
+text file of exact generation IDs verified unused, one per line:
+
+```bash
+python -m scripts.prune_database_snapshots --reviewed-unused unused-ids.txt
+python -m scripts.prune_database_snapshots --reviewed-unused unused-ids.txt --apply
+```
+
+The first command lists candidates without deleting them. The second takes the
+warehouse writer lock and excludes the current bundle, publication aliases and
+visible open bundles. It refuses to delete during publication recovery. It does
+not delete canonical Parquet, research files, or ingestion reports.
 
 ## License
 

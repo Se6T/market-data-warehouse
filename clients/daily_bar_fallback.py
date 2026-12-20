@@ -28,6 +28,34 @@ _YAHOO_CHART_URL = "https://query1.finance.yahoo.com/v8/finance/chart"
 _USER_AGENT = "market-data-warehouse/1.0"
 _RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 _ISSUER_LOOKUP_ALIASES = {"DOMO": "HUCK", "PSKY": "SKYD"}
+# ACHV -> QUIT is the same issuer/security (unchanged CUSIP), effective
+# 2026-11-10: https://ir.achieverx.com/news-events/press-releases/detail/276/
+# INDV is the surviving issuer renamed Supernus (8-K, 2026-11-02).
+# SUPN's pre-merger history belongs to a different security: never use it
+# before the effective ticker transition. Source:
+# https://www.sec.gov/Archives/edgar/data/1625297/000110465926121013/tm2628720d1_8k.htm
+# TCBI -> TXCP is the same security after its TXSE transfer. Source:
+# https://texascapitalbank.com/who-we-are/newsroom/news/2026/11/09/texas-capital-bancshares-inc-begins-trading-txse-under-new-txcp-ticker
+_ISSUER_LOOKUP_TRANSITIONS = {
+    "ACHV": (date(2026, 11, 10), "QUIT"),
+    # Surviving listed issuer with unchanged CUSIP (Black Hills closing 8-K).
+    "BKH": (date(2026, 11, 16), "HZN"),
+    # Same common shares after issuer name change (Eagle Bancorp 8-K).
+    "EBMT": (date(2026, 11, 24), "OBMT"),
+    "INDV": (date(2026, 11, 3), "SUPN"),
+    # New name and ticker only, unchanged CUSIP (Sempreon 8-K exhibit).
+    "MGPI": (date(2026, 11, 2), "CASK"),
+    "TCBI": (date(2026, 11, 9), "TXCP"),
+}
+
+
+def issuer_lookup_symbol(symbol: str, trade_date: date) -> str:
+    """Use a successor ticker only for verified same-security dates."""
+    canonical = symbol.upper()
+    transition = _ISSUER_LOOKUP_TRANSITIONS.get(canonical)
+    if transition is not None and trade_date >= transition[0]:
+        return transition[1]
+    return _ISSUER_LOOKUP_ALIASES.get(canonical, canonical)
 _YAHOO_CLASS_SHARE_SYMBOLS = {
     "BH.A": "BH-A",
     "CRD.A": "CRD-A",
@@ -108,8 +136,7 @@ class DailyBarFallbackClient:
         """Return a fallback OHLCV bar for ``symbol`` on ``trade_date``."""
         # Provider lookup symbols may follow a completed issuer transition;
         # the caller's canonical identity is intentionally never changed.
-        canonical_symbol = symbol.upper()
-        lookup_symbol = _ISSUER_LOOKUP_ALIASES.get(canonical_symbol, canonical_symbol)
+        lookup_symbol = issuer_lookup_symbol(symbol, trade_date)
 
         for asset_class in ("stocks", "etf"):
             bar = self._fetch_nasdaq_bar(lookup_symbol, trade_date, asset_class)
