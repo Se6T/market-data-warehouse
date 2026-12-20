@@ -560,3 +560,24 @@ clickhouse-client --query "SELECT version()"
 ## License
 
 MIT
+### DuckDB snapshot retention
+
+When a refresh reports failures and its canonical market data matches the
+current publication, it records the failed owners in the ingestion report
+without building another database or touching `current`. A partial refresh
+that really adds or corrects data can still publish its validated result with
+failed identities flagged. Failed builds discard their temporary database and WAL.
+
+To reclaim old snapshots, first check saved research and operational references
+by generation ID and database digest. In a maintenance window, give the tool a
+text file of exact generation IDs verified unused, one per line:
+
+```bash
+python -m scripts.prune_database_snapshots --reviewed-unused unused-ids.txt
+python -m scripts.prune_database_snapshots --reviewed-unused unused-ids.txt --apply
+```
+
+The first command lists candidates without deleting them. The second takes the
+warehouse writer lock and excludes the current bundle, publication aliases and
+visible open bundles. It refuses to delete during publication recovery. It does
+not delete canonical Parquet, research files, or ingestion reports.

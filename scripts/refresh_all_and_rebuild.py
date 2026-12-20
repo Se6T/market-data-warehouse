@@ -2150,6 +2150,16 @@ def _refresh_all_and_rebuild_locked(
                 in before_identities
             ],
         )
+        failed_identities = _failed_identity_statuses(steps)
+        post_inventory = [_entry_document(entry) for entry in after]
+        if failed_identities and config.db_path.parent.is_symlink():
+            predecessor = resolve_current_bundle(config.db_path, config.manifest_path)
+            previous_manifest = json.loads(predecessor.manifest.read_text(encoding="utf-8"))
+            if previous_manifest.get("post_refresh_inventory") == post_inventory:
+                # Record the failed owners in terminal evidence, not in another
+                # full database with the same underlying data. Keep the existing
+                # manifest intact so no reader mistakes stale data for a refresh.
+                raise RefreshFailure("refresh failed with data unchanged from current publication")
         _build_database(config, temp_db)
         phase_hook("rebuild")
 
@@ -2158,7 +2168,6 @@ def _refresh_all_and_rebuild_locked(
         with temp_db.open("rb") as handle:
             os.fsync(handle.fileno())
         db_sha256 = _sha256_file(temp_db)
-        failed_identities = _failed_identity_statuses(steps)
         outcome = "degraded" if failed_identities else "succeeded"
         manifest: dict[str, object] = {
             "script_commit": identity["commit"],
@@ -2169,7 +2178,7 @@ def _refresh_all_and_rebuild_locked(
             "failed_identities": failed_identities,
             "current_futures_contracts": current_futures_contracts,
             "pre_refresh_inventory": [_entry_document(entry) for entry in before],
-            "post_refresh_inventory": [_entry_document(entry) for entry in after],
+            "post_refresh_inventory": post_inventory,
             "latest_sessions": {
                 f"{entry.asset_class}:{entry.symbol}": entry.latest_session for entry in after
             },
@@ -2208,8 +2217,8 @@ def _refresh_all_and_rebuild_locked(
         )
         return manifest
     finally:
-        if temp_db.exists():
-            temp_db.unlink()
+        temp_db.unlink(missing_ok=True)
+        temp_db.with_suffix(temp_db.suffix + ".wal").unlink(missing_ok=True)
 
 
 def refresh_all_and_rebuild(

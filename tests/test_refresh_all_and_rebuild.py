@@ -1105,6 +1105,79 @@ def test_owner_failure_isolated_in_canonical_order_and_publishes_degraded_bundle
     assert b"SECRET" not in config.manifest_path.read_bytes()
 
 
+def test_failed_refresh_with_same_inputs_keeps_current_bundle_and_error_report(tmp_path: Path) -> None:
+    config = _config(tmp_path, _warehouse(tmp_path))
+    m0.refresh_all_and_rebuild(config, command_runner=_runner([]), source_identity=_identity)
+    current = config.db_path.parent.resolve()
+    original_manifest = config.manifest_path.read_bytes()
+    object.__setattr__(config, "inventory_path", tmp_path / "retry-inventory.json")
+
+    def owner(argv: list[str]) -> subprocess.CompletedProcess[str]:
+        return _owner_completed(argv, failed=frozenset({"AAPL"}).intersection(_owner_request(argv)[2]))
+
+    phases: list[str] = []
+    with pytest.raises(m0.RefreshFailure, match="unchanged from current publication"):
+        m0.refresh_all_and_rebuild(
+            config, command_runner=owner, phase_hook=phases.append, source_identity=_identity,
+        )
+    assert "rebuild" not in phases
+    assert list(current.parent.iterdir()) == [current]
+    assert config.db_path.parent.resolve() == current
+    assert config.manifest_path.read_bytes() == original_manifest
+    [result_path] = _run_result_paths(config)
+    result = json.loads(result_path.read_text())
+    assert result["outcome"] == "failed"
+    assert result["failed_identities"] == [
+        {"asset_class": "equity", "symbol": "AAPL", "status": "failed"},
+    ]
+
+
+def test_failed_rebuild_removes_its_database_and_wal(tmp_path: Path, monkeypatch) -> None:
+    config = _config(tmp_path, _warehouse(tmp_path))
+
+    def failed_build(_config: m0.RefreshConfig, database: Path) -> None:
+        database.write_bytes(b"unfinished")
+        Path(f"{database}.wal").write_bytes(b"unfinished WAL")
+        raise OSError("rebuild interrupted")
+
+    monkeypatch.setattr(m0, "_build_database", failed_build)
+    with pytest.raises(OSError, match="rebuild interrupted"):
+        m0.refresh_all_and_rebuild(config, command_runner=_runner([]), source_identity=_identity)
+    assert not list(config.db_path.parent.parent.glob(".market.duckdb.*.tmp*"))
+
+
+def test_snapshot_pruning_preserves_current_open_and_unreviewed_bundles(tmp_path: Path) -> None:
+    from scripts import prune_database_snapshots as prune
+
+    config = _config(tmp_path, _warehouse(tmp_path))
+    generations = []
+    for _ in range(4):
+        _seed_old_db(config)
+        generations.append(config.db_path.parent.resolve())
+        (config.db_path.parent.parent / "old.tmp").unlink()
+    unused, in_use, unreviewed, current = generations
+    approved = {unused.name, in_use.name, current.name}
+    with (in_use / config.db_path.name).open("rb"):
+        assert prune.prune(config.warehouse, approved, apply=False) == [unused.name]
+        assert unused.is_dir()
+        assert prune.prune(config.warehouse, approved, apply=True) == [unused.name]
+    assert not unused.exists()
+    assert unreviewed.is_dir() and in_use.is_dir() and current.is_dir()
+    assert config.db_path.read_bytes() == b"existing-database-must-survive"
+
+
+def test_snapshot_pruning_refuses_persistent_recovery_marker(tmp_path: Path) -> None:
+    from scripts import prune_database_snapshots as prune
+
+    config = _config(tmp_path, _warehouse(tmp_path))
+    _seed_old_db(config)
+    generation = config.db_path.parent.resolve()
+    m0._recovery_marker(config.db_path.parent).write_text('{"state":"pending"}')
+    with pytest.raises(m0.RefreshFailure, match="recovery"):
+        prune.prune(config.warehouse, {generation.name}, apply=True)
+    assert generation.exists()
+
+
 def test_failed_identity_retains_prior_bronze_rows_in_degraded_duckdb(tmp_path: Path) -> None:
     warehouse = _warehouse(tmp_path)
     config = _config(tmp_path, warehouse)
