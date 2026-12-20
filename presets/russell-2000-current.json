@@ -1978,6 +1978,7 @@
   "provenance": {
     "issuer": "BlackRock/iShares",
     "fund_ticker": "IWM",
+    "holdings_as_of": "2026-12-18",
     "source_url": "https://www.ishares.com/us/products/239710/ishares-russell-2000-etf/latest-holdings.csv",
     "raw_content_sha256": "209a5cc76762a9f2cc3e2ccbdbb40b446c14bbb8b21446cb0e0fcab1883fbd6b",
     "declared_source_line": "Fund Holdings as of,\"Dec 18, 2026\"",
