@@ -1280,6 +1280,66 @@ class TestMain:
         assert snapshot.read_bytes() == predecessor
 
     @pytest.mark.integration
+    def test_issuer_transition_keeps_prior_and_successor_history_on_canonical_symbol(self, tmp_path, monkeypatch):
+        """Historical lookup switches preserve only the matching security dates."""
+        monkeypatch.setattr(
+            "sys.argv", ["daily_update.py", "--target-date", "2026-11-04"]
+        )
+        bronze_dir = tmp_path / "bronze"
+        _seed_bronze(
+            bronze_dir,
+            "INDV",
+            [
+                {
+                    "trade_date": "2026-10-30",
+                    "symbol_id": 1,
+                    "open": 10.0, "high": 11.0, "low": 9.0,
+                    "close": 10.0, "adj_close": 10.0, "volume": 100,
+                }
+            ],
+        )
+
+        mock_ib = _mock_ib_instance({})
+        run_results = iter([
+            {"INDV": [
+                _make_bar(date="2026-11-03", open=19.0, high=21.0, low=18.0, close=20.0),
+                _make_bar(date="2026-11-04", open=20.0, high=22.0, low=19.0, close=21.0),
+            ]},
+            {"INDV": [
+                _make_bar(date="2026-11-02", open=18.0, high=20.0, low=17.0, close=19.0),
+            ]},
+        ])
+
+        def _run(awaitable):
+            awaitable.close()
+            return next(run_results)
+
+        mock_ib.ib.run.side_effect = _run
+        mock_fallback = _mock_fallback_instance()
+
+        with (
+            _patch_ib_factory(mock_ib),
+            patch("scripts.daily_update.FallbackClient", return_value=mock_fallback),
+            patch(
+                "scripts.daily_update.BronzeClient",
+                lambda **kw: BronzeClient(bronze_dir=bronze_dir),
+            ),
+        ):
+            assert main() == 0
+
+        with BronzeClient(bronze_dir=bronze_dir) as bronze:
+            rows = bronze.read_symbol_rows("INDV")
+        assert [row["trade_date"] for row in rows] == [
+            "2026-10-30",
+            "2026-11-02",
+            "2026-11-03",
+            "2026-11-04",
+        ]
+        assert [row["close"] for row in rows] == [10.0, 19.0, 20.0, 21.0]
+        assert mock_ib.ib.run.call_count == 2
+        mock_fallback.get_daily_bar.assert_not_called()
+
+    @pytest.mark.integration
     def test_preset_filter(self, tmp_path, monkeypatch):
         """main() with --preset filters to only those tickers."""
         preset = {"name": "test", "tickers": ["AAPL"]}

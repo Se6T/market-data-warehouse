@@ -13,6 +13,7 @@ from clients.daily_bar_fallback import (
     FallbackDailyBar,
     _parse_float,
     _parse_int,
+    issuer_lookup_symbol,
 )
 
 
@@ -56,6 +57,12 @@ def _nasdaq_payload(symbol: str, row: dict | None, *, asset_class: str = "stocks
         "message": None,
         "status": {"rCode": rcode, "bCodeMessage": None, "developerMessage": None},
     }
+
+
+class TestIssuerLookup:
+    def test_transition_uses_successor_only_on_effective_date(self):
+        assert issuer_lookup_symbol("INDV", date(2026, 11, 2)) == "INDV"
+        assert issuer_lookup_symbol("INDV", date(2026, 11, 3)) == "SUPN"
 
 
 class TestLifecycle:
@@ -278,6 +285,39 @@ class TestGetDailyBar:
         assert bar is None
 
     @responses.activate
+    def test_nasdaq_ignores_malformed_rows_and_accepts_a_later_valid_row(self):
+        payload = _nasdaq_payload("AAPL", None)
+        payload["data"]["tradesTable"]["rows"] = [
+            None,
+            {
+                "date": "03/09/2026",
+                "close": "$259.88",
+                "volume": "38,218,530",
+                "open": "$255.69",
+                "high": "$261.15",
+                "low": "$253.6805",
+            },
+        ]
+        responses.add(responses.GET, _nasdaq_url("AAPL"), json=payload, status=200)
+
+        with _make_client() as client:
+            bar = client._fetch_nasdaq_bar("AAPL", date(2026, 3, 9), "stocks")
+
+        assert bar is not None
+        assert bar.source == "nasdaq:stocks"
+
+    @responses.activate
+    def test_nasdaq_returns_none_when_rows_are_not_a_list(self):
+        payload = _nasdaq_payload("BROKEN", None)
+        payload["data"]["tradesTable"]["rows"] = {"unexpected": "mapping"}
+        responses.add(responses.GET, _nasdaq_url("BROKEN"), json=payload, status=200)
+
+        with _make_client() as client:
+            bar = client._fetch_nasdaq_bar("BROKEN", date(2026, 3, 9), "stocks")
+
+        assert bar is None
+
+    @responses.activate
     def test_stooq_none_when_text_request_fails(self):
         responses.add(
             responses.GET,
@@ -301,6 +341,54 @@ class TestGetDailyBar:
             bar = client.get_daily_bar("AAPL", __import__("datetime").date(2026, 3, 9))
 
         assert bar is None
+
+
+class TestYahooFallback:
+    def test_returns_none_for_empty_chart_result(self):
+        payload = {"chart": {"result": []}}
+        with _make_client() as client:
+            with patch.object(client, "_get_json", return_value=payload):
+                assert client._fetch_yahoo_bar("AAPL", date(2026, 3, 9)) is None
+
+    def test_returns_none_for_non_string_timezone(self):
+        payload = _yahoo_payload()
+        payload["chart"]["result"][0]["meta"]["exchangeTimezoneName"] = None
+        with _make_client() as client:
+            with patch.object(client, "_get_json", return_value=payload):
+                assert client._fetch_yahoo_bar("AAPL", date(2026, 3, 9)) is None
+
+    def test_returns_none_when_timezone_construction_fails(self):
+        payload = _yahoo_payload()
+        with (
+            _make_client() as client,
+            patch("clients.daily_bar_fallback.ZoneInfo", side_effect=ValueError("bad timezone")),
+        ):
+            with patch.object(client, "_get_json", return_value=payload):
+                assert client._fetch_yahoo_bar("AAPL", date(2026, 3, 9)) is None
+
+    def test_returns_none_when_timestamps_or_quote_are_not_usable(self):
+        payload = _yahoo_payload()
+        payload["chart"]["result"][0]["indicators"]["quote"] = []
+        with _make_client() as client:
+            with patch.object(client, "_get_json", return_value=payload):
+                assert client._fetch_yahoo_bar("AAPL", date(2026, 3, 9)) is None
+
+    def test_skips_invalid_and_nonmatching_timestamps(self):
+        payload = _yahoo_payload()
+        result = payload["chart"]["result"][0]
+        result["timestamp"] = ["not-a-timestamp", 1773052200]
+        with _make_client() as client:
+            with patch.object(client, "_get_json", return_value=payload):
+                assert client._fetch_yahoo_bar("AAPL", date(2026, 3, 10)) is None
+
+    def test_make_bar_rejects_nonpositive_and_malformed_values(self):
+        trade_date = date(2026, 3, 9)
+        assert DailyBarFallbackClient._make_bar(
+            trade_date, 0, 11, 9, 10, 1000, source="test"
+        ) is None
+        assert DailyBarFallbackClient._make_bar(
+            trade_date, "not-a-number", 11, 9, 10, 1000, source="test"
+        ) is None
 
 
 class TestRequestHelpers:

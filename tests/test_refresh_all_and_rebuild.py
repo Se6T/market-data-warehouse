@@ -190,6 +190,170 @@ def _run_result_paths(config: m0.RefreshConfig) -> list[Path]:
     )
 
 
+def test_owner_output_truncation_preserves_bounded_diagnostics() -> None:
+    value = "prefix\n" + "x" * (m0.MAX_OWNER_OUTPUT_BYTES * 2) + "\ntail-marker"
+
+    bounded = m0._bounded_owner_output(value)
+
+    assert len(bounded.encode("utf-8")) <= m0.MAX_OWNER_OUTPUT_BYTES
+    assert bounded.startswith("prefix\n")
+    assert bounded.endswith("tail-marker")
+    assert "[output truncated]" in bounded
+
+
+def test_canonical_predecessor_path_and_hash_gates_reject_aliases(
+    tmp_path: Path,
+) -> None:
+    config = _config(tmp_path, _warehouse(tmp_path))
+    entry = next(iter(m0.discover_inventory(config.warehouse / "data-lake" / "bronze")))
+
+    missing = m0.replace(entry, path="asset_class=crypto/symbol=BTC/missing.parquet")
+    with pytest.raises(m0.RefreshFailure, match="not a regular file"):
+        m0._canonical_inventory_path(config, missing)
+
+    escaped = config.warehouse / "data-lake" / "escaped.parquet"
+    escaped.write_bytes(b"outside bronze")
+    escaping = m0.replace(entry, path="../escaped.parquet")
+    with pytest.raises(m0.RefreshFailure, match="escapes bronze root"):
+        m0._canonical_inventory_path(config, escaping)
+
+    wrong_hash = m0.replace(entry, sha256="0" * 64)
+    with pytest.raises(m0.RefreshFailure, match="hash differs"):
+        m0._canonical_inventory_path(config, wrong_hash)
+
+
+def test_predecessor_snapshot_budget_and_integrity_gates_fail_closed(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    config = _config(tmp_path, _warehouse(tmp_path))
+    entry = next(iter(m0.discover_inventory(config.warehouse / "data-lake" / "bronze")))
+
+    with monkeypatch.context() as tight_budget:
+        tight_budget.setattr(m0, "MAX_PREDECESSOR_SNAPSHOT_BYTES", 0)
+        with pytest.raises(m0.RefreshFailure, match="scratch budget"):
+            m0._snapshot_predecessors(config, [entry], tmp_path / "budget", 0)
+
+    real_copyfile = shutil.copyfile
+
+    def corrupt_copy(source: Path, destination: Path) -> None:
+        real_copyfile(source, destination)
+        destination.write_bytes(destination.read_bytes() + b"corruption")
+
+    monkeypatch.setattr(m0.shutil, "copyfile", corrupt_copy)
+    with pytest.raises(m0.RefreshFailure, match="snapshot hash differs"):
+        m0._snapshot_predecessors(config, [entry], tmp_path / "corrupt", 0)
+
+
+@pytest.mark.parametrize("kind", ["missing_pair", "directory_canonical"])
+def test_predecessor_restore_requires_a_safe_canonical_target(
+    tmp_path: Path, kind: str,
+) -> None:
+    identity = ("equity", "AAPL")
+    if kind == "missing_pair":
+        pairs = {}
+    else:
+        canonical = tmp_path / "canonical.parquet"
+        canonical.mkdir()
+        snapshot = tmp_path / "snapshot.parquet"
+        snapshot.write_bytes(b"snapshot")
+        pairs = {identity: (canonical, snapshot)}
+
+    with pytest.raises(m0.RefreshFailure, match="predecessor"):
+        m0._restore_predecessors(pairs, [identity])
+
+
+def test_predecessor_restore_removes_a_temporary_file_after_hash_failure(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    canonical = tmp_path / "canonical.parquet"
+    canonical.write_bytes(b"old")
+    snapshot = tmp_path / "snapshot.parquet"
+    snapshot.write_bytes(b"new")
+    real_copyfile = shutil.copyfile
+
+    def corrupt_restore(source: Path, destination: Path) -> None:
+        real_copyfile(source, destination)
+        if destination.name.startswith(".canonical.parquet."):
+            destination.write_bytes(destination.read_bytes() + b"corruption")
+
+    monkeypatch.setattr(m0.shutil, "copyfile", corrupt_restore)
+    with pytest.raises(m0.RefreshFailure, match="restored predecessor hash mismatch"):
+        m0._restore_predecessors(
+            {("equity", "AAPL"): (canonical, snapshot)}, [("equity", "AAPL")]
+        )
+
+    assert canonical.read_bytes() == b"old"
+    assert not list(tmp_path.glob(".canonical.parquet.*.restore"))
+
+
+def test_post_inventory_rejects_identity_row_count_and_failed_hash_changes() -> None:
+    entry = m0.InventoryEntry(
+        "equity", "AAPL", "asset_class=equity/symbol=AAPL/data.parquet", "a" * 64,
+        2, "2025-01-02", stable_symbol_id("AAPL"), m0.SYMBOL_SCHEMA, "b" * 64,
+    )
+    as_of = date(2025, 1, 2)
+
+    with pytest.raises(m0.RefreshFailure, match="identities changed"):
+        m0._validate_post_inventory([entry], [m0.replace(entry, symbol="MSFT")], as_of)
+
+    with pytest.raises(m0.RefreshFailure, match="row count regressed"):
+        m0._validate_post_inventory([entry], [m0.replace(entry, rows=1)], as_of)
+
+    with pytest.raises(m0.RefreshFailure, match="failed identity changed"):
+        m0._validate_post_inventory(
+            [entry],
+            [m0.replace(entry, sha256="c" * 64)],
+            as_of,
+            failed_identities=[("equity", "AAPL")],
+        )
+
+
+@pytest.mark.parametrize(
+    ("document", "message"),
+    [
+        ({"schema_version": 2, "entries": []}, "invalid equity lifecycle registry"),
+        ({"schema_version": 1, "entries": {}}, "invalid equity lifecycle entries"),
+        (
+            {
+                "schema_version": 1,
+                "entries": [{
+                    "symbol": "AAPL", "last_session": "2025-01-03",
+                    "effective_date": "2025-01-02", "reason": "acquired",
+                    "source_url": "https://example.test/aapl",
+                    "source_excerpt": "Fixture ordering violation",
+                }],
+            },
+            "date ordering invalid",
+        ),
+    ],
+)
+def test_equity_lifecycle_registry_validation_is_fail_closed(
+    tmp_path: Path, document: dict, message: str,
+) -> None:
+    config = _config(tmp_path, _warehouse(tmp_path))
+    registry = config.repo_root / "metadata" / "equity-lifecycle.json"
+    registry.parent.mkdir()
+    registry.write_text(json.dumps(document))
+
+    with pytest.raises(m0.RefreshFailure, match=message):
+        m0._terminal_equities(config, m0.discover_inventory(
+            config.warehouse / "data-lake" / "bronze",
+        ))
+
+
+def test_ingestion_report_requires_a_list_of_failed_identities(
+    tmp_path: Path,
+) -> None:
+    config = _config(tmp_path, _warehouse(tmp_path))
+    with patch.object(
+        m0, "_run_result_document", return_value={"failed_identities": "not-a-list"},
+    ):
+        with pytest.raises(m0.RefreshFailure, match="must be a list"):
+            m0._ingestion_report(
+                config, run_id="run", started_at="started", audit={}, failure=None,
+            )
+
+
 def test_discover_inventory_is_complete_canonical_and_content_bound(tmp_path: Path) -> None:
     warehouse = _warehouse(tmp_path)
     inventory = m0.discover_inventory(warehouse / "data-lake" / "bronze")
