@@ -584,7 +584,7 @@ def test_reported_persistent_fsync_failure_keeps_reader_on_predecessor(
     audit_failure = OSError("failure audit fsync failed")
     real_replace, real_fsync = os.replace, m0._fsync_directory
     real_resolve = m0.resolve_current_bundle
-    replacements = parent_fsyncs = resolutions = 0
+    replacements = parent_fsyncs = 0
 
     def replace(source, destination) -> None:
         nonlocal replacements
@@ -602,9 +602,7 @@ def test_reported_persistent_fsync_failure_keeps_reader_on_predecessor(
         real_fsync(path)
 
     def resolve(db_path: Path, manifest_path: Path) -> m0.PublishedBundle:
-        nonlocal resolutions
-        resolutions += 1
-        if resolutions == 2:
+        if parent_fsyncs >= 3:
             raise OSError("reconciliation read failed")
         return real_resolve(db_path, manifest_path)
 
